@@ -1,3 +1,4 @@
+import 'package:ymapper/core/mission_waypoint.dart';
 import 'package:ymapper/presets/camera_preset.dart';
 import 'package:ymapper/shared/yaw_mode.dart';
 import 'package:dji_waypoint_engine/engine.dart';
@@ -124,6 +125,14 @@ class ValueListenables extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Straight run-in before each flight line in meters
+  final _lineRunIn = ValueNotifier<int>(0);
+  int get lineRunIn => _lineRunIn.value;
+  set lineRunIn(int value) {
+    _lineRunIn.value = value;
+    notifyListeners();
+  }
+
   /// Show point locations
   final _showPoints = ValueNotifier<bool>(false);
   bool get showPoints => _showPoints.value;
@@ -180,11 +189,11 @@ class ValueListenables extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// List of photo markers
-  final _photoLocations = ValueNotifier<List<LatLng>>([]);
-  List<LatLng> get photoLocations => _photoLocations.value;
-  set photoLocations(List<LatLng> value) {
-    _photoLocations.value = value;
+  /// Mission waypoints in flight order, including run-ins
+  final _waypoints = ValueNotifier<List<MissionWaypoint>>([]);
+  List<MissionWaypoint> get waypoints => _waypoints.value;
+  set waypoints(List<MissionWaypoint> value) {
+    _waypoints.value = value;
     notifyListeners();
   }
 
