@@ -14,6 +14,7 @@ A cross-platform tool to plan and create automatic Survey/Photogrammetry mission
 - **Easy to use**: Just a few clicks to create a mission.
 - **Customizable**: Change the mission parameters to fit your needs.
 - **Works with DJI Fly**: Compatible with DJI Drones that support Waypoints.
+- **Split large missions**: Export DJI Fly missions as several files, limited by waypoints or flight time.
 - **Works with Litchi**: Export missions to Litchi for DJI Drones that don't support Waypoints.
 
 ## Supported Aircraft
