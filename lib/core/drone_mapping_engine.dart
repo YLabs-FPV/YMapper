@@ -1,6 +1,21 @@
 import 'dart:math';
 
 import 'package:latlong2/latlong.dart';
+import 'package:ymapper/core/mission_waypoint.dart';
+
+/// A single straight pass over the area, in the order it is flown
+class _FlightLine {
+  final List<Point> points;
+
+  /// Unit vector of the flight direction. Stored rather than derived from
+  /// [points] because a line may consist of a single point.
+  final Point direction;
+
+  _FlightLine(this.points, this.direction);
+
+  _FlightLine get reversed =>
+      _FlightLine(points.reversed.toList(), direction * -1);
+}
 
 class DroneMappingEngine {
   /// Altitude in meters
@@ -33,6 +48,10 @@ class DroneMappingEngine {
   /// Ground offset in meters (e.g., height of target surface above ground)
   final double groundOffset;
 
+  /// Distance in meters to fly straight before the start of each line, so the
+  /// drone has finished turning before the first photo. 0 disables run-ins.
+  final double runInDistance;
+
   DroneMappingEngine({
     required this.altitude,
     required this.forwardOverlap,
@@ -44,6 +63,7 @@ class DroneMappingEngine {
     required this.imageHeight,
     required this.angle,
     required this.groundOffset,
+    this.runInDistance = 0,
   });
 
   double get effectiveAltitude => altitude - groundOffset;
@@ -143,8 +163,41 @@ class DroneMappingEngine {
     return area.abs() / 2.0;
   }
 
+  // Reverse the whole path: last line first, each flown the other way
+  static List<_FlightLine> _reversePath(List<_FlightLine> lines) =>
+      lines.reversed.map((line) => line.reversed).toList();
+
+  // Turn the ordered lines into waypoints, adding the run-ins. This must happen
+  // after the flight order is final, since reversing would make them run-outs.
+  List<MissionWaypoint> _buildWaypoints(
+      List<_FlightLine> lines, bool createCameraPoints, LatLng origin) {
+    List<Point> points = [];
+    List<bool> runInFlags = [];
+
+    for (var line in lines) {
+      var linePoints = line.points;
+      if (runInDistance > 0) {
+        points.add(linePoints.first - line.direction * runInDistance);
+        runInFlags.add(createCameraPoints);
+        // Without photo points only the line ends matter, so the start is moved
+        // outwards instead of adding another waypoint
+        if (!createCameraPoints && linePoints.length > 1) {
+          linePoints = linePoints.sublist(1);
+        }
+      }
+      points.addAll(linePoints);
+      runInFlags.addAll(List.filled(linePoints.length, false));
+    }
+
+    var positions = _metersToLatLng(_rotatePolygon(points, -angle), origin);
+    return [
+      for (int i = 0; i < positions.length; i++)
+        MissionWaypoint(positions[i], isRunIn: runInFlags[i])
+    ];
+  }
+
   // Generate waypoints within the polygon in a boustrophedon pattern
-  List<LatLng> generateWaypoints(List<LatLng> polygon, bool createCameraPoints, [bool fillGrid = false, LatLng? homePoint]) {
+  List<MissionWaypoint> generateWaypoints(List<LatLng> polygon, bool createCameraPoints, [bool fillGrid = false, LatLng? homePoint]) {
     var localPolygon = _latLngToMeters(polygon);
     var rotatedPolygon = _rotatePolygon(localPolygon, angle);
     var origin = polygon[0];
@@ -155,7 +208,7 @@ class DroneMappingEngine {
     num maxY = rotatedPolygon.map((p) => p.y).reduce(max);
 
     if (homePoint == null) {
-      List<Point> waypoints = [];
+      List<_FlightLine> lines = [];
       bool reverse = false;
 
       for (num y = minY; y <= maxY; y += horizontalLineSpacing) {
@@ -202,49 +255,50 @@ class DroneMappingEngine {
         if (reverse) {
           line = line.reversed.toList();
         }
-        waypoints.addAll(line);
+        if (line.isNotEmpty) {
+          lines.add(_FlightLine(line, Point(reverse ? -1 : 1, 0)));
+        }
         reverse = !reverse;
       }
 
       if (fillGrid) {
-        var lastHorizontal = waypoints.last;
-        var verticalWaypoints = _generateVerticalWaypoints(rotatedPolygon, createCameraPoints, lastHorizontal, minX, maxX, minY, maxY);
-        waypoints.addAll(verticalWaypoints);
+        var lastHorizontal = lines.last.points.last;
+        var verticalLines = _generateVerticalLines(rotatedPolygon, createCameraPoints, lastHorizontal, minX, maxX, minY, maxY);
+        lines.addAll(verticalLines);
       }
 
-      var rotatedWaypointsBack = _rotatePolygon(waypoints, -angle);
-      return _metersToLatLng(rotatedWaypointsBack, origin);
+      return _buildWaypoints(lines, createCameraPoints, origin);
     } else {
       Point homeP = _latLngToPoint(homePoint, origin);
-      List<Point> selected;
+      List<_FlightLine> selected;
 
       if (!fillGrid) {
-        var horiz = _generateHorizontalWaypoints(rotatedPolygon, createCameraPoints, homeP, minX, maxX, minY, maxY);
+        var horiz = _generateHorizontalLines(rotatedPolygon, createCameraPoints, homeP, minX, maxX, minY, maxY);
         if(horiz.isEmpty) {
           return [];
         }
-        var horizRev = horiz.reversed.toList();
-        double distHoriz = _distance(horiz.last, homeP);
-        double distHorizRev = _distance(horizRev.last, homeP);
+        var horizRev = _reversePath(horiz);
+        double distHoriz = _distance(horiz.last.points.last, homeP);
+        double distHorizRev = _distance(horizRev.last.points.last, homeP);
         selected = distHoriz < distHorizRev ? horiz : horizRev;
       } else {
         // Horizontal first
-        var horiz = _generateHorizontalWaypoints(rotatedPolygon, createCameraPoints, homeP, minX, maxX, minY, maxY);
-        var vert = _generateVerticalWaypoints(rotatedPolygon, createCameraPoints, horiz.last, minX, maxX, minY, maxY);
+        var horiz = _generateHorizontalLines(rotatedPolygon, createCameraPoints, homeP, minX, maxX, minY, maxY);
+        var vert = _generateVerticalLines(rotatedPolygon, createCameraPoints, horiz.last.points.last, minX, maxX, minY, maxY);
         var pathHF = [...horiz, ...vert];
-        var pathHFRev = pathHF.reversed.toList();
+        var pathHFRev = _reversePath(pathHF);
 
         // Vertical first
-        var vertF = _generateVerticalWaypoints(rotatedPolygon, createCameraPoints, homeP, minX, maxX, minY, maxY);
-        var horizA = _generateHorizontalWaypoints(rotatedPolygon, createCameraPoints, vertF.last, minX, maxX, minY, maxY);
+        var vertF = _generateVerticalLines(rotatedPolygon, createCameraPoints, homeP, minX, maxX, minY, maxY);
+        var horizA = _generateHorizontalLines(rotatedPolygon, createCameraPoints, vertF.last.points.last, minX, maxX, minY, maxY);
         var pathVF = [...vertF, ...horizA];
-        var pathVFRev = pathVF.reversed.toList();
+        var pathVFRev = _reversePath(pathVF);
 
         var paths = [pathHF, pathHFRev, pathVF, pathVFRev];
         var best = paths[0];
-        var bestDist = _distance(best.last, homeP);
+        var bestDist = _distance(best.last.points.last, homeP);
         for (var p in paths.skip(1)) {
-          var d = _distance(p.last, homeP);
+          var d = _distance(p.last.points.last, homeP);
           if (d < bestDist) {
             bestDist = d;
             best = p;
@@ -253,12 +307,11 @@ class DroneMappingEngine {
         selected = best;
       }
 
-      var rotatedWaypointsBack = _rotatePolygon(selected, -angle);
-      return _metersToLatLng(rotatedWaypointsBack, origin);
+      return _buildWaypoints(selected, createCameraPoints, origin);
     }
   }
 
-  List<Point> _generateVerticalWaypoints(List<Point> polygon, bool createCameraPoints,Point lastHorizontal, num minHorizontalX, num maxHorizontalX, num minHorizontalY, num maxHorizontalY) {
+  List<_FlightLine> _generateVerticalLines(List<Point> polygon, bool createCameraPoints,Point lastHorizontal, num minHorizontalX, num maxHorizontalX, num minHorizontalY, num maxHorizontalY) {
     var verticalLineSpacing = footprintWidth * (1 - sideOverlap);  // Fixed bug: Use width for side overlap in vertical lines
     var verticalWaypointSpacing = footprintHeight * (1 - forwardOverlap);
     num offset = verticalWaypointSpacing * 0.1;
@@ -308,7 +361,7 @@ class DroneMappingEngine {
       reverse = distTopRight < distBottomRight;
     }
 
-    List<Point> verticalWaypoints = [];
+    List<_FlightLine> verticalLines = [];
     bool condition(num x) => deltaX > 0 ? x <= maxHorizontalX + verticalLineSpacing / 2 : x >= minHorizontalX - verticalLineSpacing / 2;
     for (num x = startX; condition(x); x += deltaX) {
       List<Point> column = [];
@@ -322,21 +375,17 @@ class DroneMappingEngine {
 
       if (reverse) column = column.reversed.toList();
 
-      if (createCameraPoints) {
-        verticalWaypoints.addAll(column);
-      } else {
-        verticalWaypoints.add(column.first);
-        if (column.first != column.last) {
-          verticalWaypoints.add(column.last);
-        }
+      if (!createCameraPoints && column.length > 1) {
+        column = [column.first, column.last];
       }
+      verticalLines.add(_FlightLine(column, Point(0, reverse ? -1 : 1)));
       reverse = !reverse;
     }
 
-    return verticalWaypoints;
+    return verticalLines;
   }
 
-  List<Point> _generateHorizontalWaypoints(List<Point> polygon, bool createCameraPoints, Point previous, num minX, num maxX, num minY, num maxY) {
+  List<_FlightLine> _generateHorizontalLines(List<Point> polygon, bool createCameraPoints, Point previous, num minX, num maxX, num minY, num maxY) {
     num lineSpacing = footprintHeight * (1 - sideOverlap);
     num waypointSpacing = footprintWidth * (1 - forwardOverlap);
     num offset = waypointSpacing * 0.1;
@@ -386,7 +435,7 @@ class DroneMappingEngine {
       reverse = distRightTop < distLeftTop;
     }
 
-    List<Point> horizontalWaypoints = [];
+    List<_FlightLine> horizontalLines = [];
     bool condition(num y) => deltaY > 0 ? y <= maxY + lineSpacing / 2 : y >= minY - lineSpacing / 2;
     for (num y = startY; condition(y); y += deltaY) {
       List<Point> line = [];
@@ -400,18 +449,14 @@ class DroneMappingEngine {
 
       if (reverse) line = line.reversed.toList();
 
-      if (createCameraPoints) {
-        horizontalWaypoints.addAll(line);
-      } else {
-        horizontalWaypoints.add(line.first);
-        if (line.first != line.last) {
-          horizontalWaypoints.add(line.last);
-        }
+      if (!createCameraPoints && line.length > 1) {
+        line = [line.first, line.last];
       }
+      horizontalLines.add(_FlightLine(line, Point(reverse ? -1 : 1, 0)));
       reverse = !reverse;
     }
 
-    return horizontalWaypoints;
+    return horizontalLines;
   }
 
   static double calculateTotalDistance(List<LatLng> waypoints) {

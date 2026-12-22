@@ -71,6 +71,7 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
       listenables.sideOverlap = aircraftSettings.sideOverlap;
       listenables.rotation = aircraftSettings.rotation;
       listenables.delayAtWaypoint = aircraftSettings.delay;
+      listenables.lineRunIn = aircraftSettings.lineRunIn;
       listenables.cameraAngle = aircraftSettings.cameraAngle;
       listenables.yawMode = aircraftSettings.yawMode;
       listenables.customYawAngle = aircraftSettings.customYawAngle;
@@ -221,14 +222,16 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
       imageHeight: listenables.imageHeight,
       angle: listenables.rotation.toDouble(),
       groundOffset: listenables.groundOffset.toDouble(),
+      runInDistance: listenables.lineRunIn.toDouble(),
     );
 
-    var waypoints = droneMapping.generateWaypoints(
+    var missionWaypoints = droneMapping.generateWaypoints(
         listenables.polygon,
         listenables.createCameraPoints,
         listenables.fillGrid,
         listenables.homePoint);
-    listenables.photoLocations = waypoints;
+    listenables.waypoints = missionWaypoints;
+    var waypoints = missionWaypoints.map((w) => w.position).toList();
 
     _photoMarkers.clear();
     _yawIndicatorMarkers.clear();
@@ -245,7 +248,11 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (listenables.createCameraPoints)
+            if (missionWaypoints[i].isRunIn)
+              Icon(Icons.start,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer)
+            else if (listenables.createCameraPoints)
               Icon(Icons.photo_camera,
                   size: 20, // Reduced size for better fit
                   color: Theme.of(context).colorScheme.onPrimaryContainer)
@@ -420,7 +427,7 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
           if (listenables.polygon.length > 2 && listenables.altitude >= 5) {
             _buildMarkers(listenables);
           } else {
-            listenables.photoLocations.clear();
+            listenables.waypoints.clear();
             _photoMarkers.clear();
             _yawIndicatorMarkers.clear();
             listenables.flightLine = null;

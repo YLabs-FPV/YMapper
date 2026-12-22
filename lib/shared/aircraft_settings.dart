@@ -12,6 +12,7 @@ class AircraftSettings {
   int sideOverlap;
   int rotation;
   int delay;
+  int lineRunIn;
   int cameraAngle;
   YawMode yawMode;
   int customYawAngle;
@@ -26,6 +27,7 @@ class AircraftSettings {
     required this.sideOverlap,
     required this.rotation,
     required this.delay,
+    required this.lineRunIn,
     required this.cameraAngle,
     required this.yawMode,
     required this.customYawAngle,
@@ -42,6 +44,7 @@ class AircraftSettings {
       'sideOverlap': sideOverlap,
       'rotation': rotation,
       'delay': delay,
+      'lineRunIn': lineRunIn,
       'cameraAngle': cameraAngle,
       'yawMode': yawMode.name,
       'customYawAngle': customYawAngle,
@@ -59,6 +62,7 @@ class AircraftSettings {
       sideOverlap: json['sideOverlap'] ?? 40,
       rotation: json['rotation'] ?? 0,
       delay: json['delay'] ?? 0,
+      lineRunIn: json['lineRunIn'] ?? 0,
       cameraAngle: json['cameraAngle'] ?? -90,
       yawMode: YawMode.values.firstWhere(
           (e) => e.name == json['yawMode'],
@@ -81,6 +85,7 @@ class AircraftSettings {
     sideOverlap: 40,
     rotation: 0,
     delay: 0,
+    lineRunIn: 0,
     cameraAngle: -90,
     yawMode: YawMode.followDroneDirection,
     customYawAngle: 0,

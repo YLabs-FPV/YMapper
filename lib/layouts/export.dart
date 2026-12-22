@@ -205,7 +205,7 @@ class ExportBarState extends State<ExportBar> {
 
   List<litchi.Waypoint> _generateLitchiWaypoints(ValueListenables listenables) {
     var waypoints = <litchi.Waypoint>[];
-    var locations = listenables.photoLocations;
+    var locations = listenables.waypoints;
 
     // Litchi has no native "follow course" heading mode; each row takes a
     // literal compass value, so the bearing to the next waypoint is computed
@@ -214,14 +214,15 @@ class ExportBarState extends State<ExportBar> {
     double lastBearing = 0.0;
 
     for (var i = 0; i < locations.length; i++) {
-      var photoLocation = locations[i];
+      var isRunIn = locations[i].isRunIn;
+      var photoLocation = locations[i].position;
 
       double heading;
       if (listenables.yawMode == YawMode.customAngle) {
         heading = listenables.customYawAngle.toDouble();
       } else if (i < locations.length - 1) {
-        heading =
-            normalizeBearing(distanceCalc.bearing(photoLocation, locations[i + 1]));
+        heading = normalizeBearing(
+            distanceCalc.bearing(photoLocation, locations[i + 1].position));
         lastBearing = heading;
       } else {
         heading = lastBearing;
@@ -236,13 +237,13 @@ class ExportBarState extends State<ExportBar> {
           gimbalPitch: listenables.cameraAngle,
           gimbalMode: litchi.GimbalMode.interpolate,
           actions: [
-            if (listenables.delayAtWaypoint > 0)
+            if (!isRunIn && listenables.delayAtWaypoint > 0)
               litchi.Action(
                   actionType: litchi.ActionType.stayFor,
 
                   // Litchi uses milliseconds for delay time
                   actionParam: listenables.delayAtWaypoint.toDouble() * 1000),
-            if (listenables.createCameraPoints)
+            if (!isRunIn && listenables.createCameraPoints)
               litchi.Action(actionType: litchi.ActionType.takePhoto)
           ]));
     }
@@ -270,8 +271,9 @@ class ExportBarState extends State<ExportBar> {
   List<Placemark> _generateDjiPlacemarks(ValueListenables listenables) {
     var placemarks = <Placemark>[];
 
-    for (var photoLocation in listenables.photoLocations) {
-      int id = listenables.photoLocations.indexOf(photoLocation);
+    for (var id = 0; id < listenables.waypoints.length; id++) {
+      var isRunIn = listenables.waypoints[id].isRunIn;
+      var photoLocation = listenables.waypoints[id].position;
       placemarks.add(Placemark(
           point: WaypointPoint(
               longitude: photoLocation.longitude,
@@ -297,13 +299,13 @@ class ExportBarState extends State<ExportBar> {
                       actionParams: GimbalRotateParams(
                           pitch: listenables.cameraAngle.toDouble(),
                           payloadPosition: 0)),
-                if (listenables.delayAtWaypoint > 0)
+                if (!isRunIn && listenables.delayAtWaypoint > 0)
                   Action(
                       id: id,
                       actionFunction: ActionFunction.hover,
                       actionParams:
                           HoverParams(hoverTime: listenables.delayAtWaypoint)),
-                if (listenables.createCameraPoints)
+                if (!isRunIn && listenables.createCameraPoints)
                   Action(
                       id: id,
                       actionFunction: ActionFunction.takePhoto,
