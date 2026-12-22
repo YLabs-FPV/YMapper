@@ -1,4 +1,5 @@
 import 'package:ymapper/presets/camera_preset.dart';
+import 'package:ymapper/core/drone_mapping_engine.dart';
 import 'package:ymapper/shared/yaw_mode.dart';
 import 'package:dji_waypoint_engine/engine.dart';
 import 'package:flutter/material.dart';
@@ -75,6 +76,21 @@ class ValueListenables extends ChangeNotifier {
     _customYawAngle.value = value;
     notifyListeners();
   }
+
+  /// Mapping engine configured with the current settings
+  DroneMappingEngine get mappingEngine => DroneMappingEngine(
+        altitude: altitude.toDouble(),
+        forwardOverlap: forwardOverlap / 100,
+        sideOverlap: sideOverlap / 100,
+        sensorWidth: sensorWidth,
+        sensorHeight: sensorHeight,
+        focalLength: focalLength,
+        imageWidth: imageWidth,
+        imageHeight: imageHeight,
+        angle: rotation.toDouble(),
+        groundOffset: groundOffset.toDouble(),
+        yaw: yawMode == YawMode.customAngle ? customYawAngle.toDouble() : null,
+      );
 
   /// Sensor width in mm
   final _sensorWidth = ValueNotifier<double>(13.2);

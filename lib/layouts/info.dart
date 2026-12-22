@@ -38,14 +38,9 @@ class _InfoState extends State<Info> {
           imageWidth: listenables.imageWidth,
           droneSpeed: listenables.speed,
         );
-        photoTimeInterval = DroneMappingEngine.calculatePhotoTimeInterval(
-          altitude: listenables.altitude,
-          sensorHeight: listenables.sensorHeight,
-          focalLength: listenables.focalLength,
-          imageHeight: listenables.imageHeight,
-          forwardOverlap: listenables.forwardOverlap / 100.0,
+        photoTimeInterval = listenables.mappingEngine.photoTimeInterval(
           droneSpeed: listenables.speed,
-          groundOffset: listenables.groundOffset,
+          fillGrid: listenables.fillGrid,
         );
       }
 
