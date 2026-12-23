@@ -1,0 +1,195 @@
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:ymapper/components/text_field.dart';
+import 'package:ymapper/core/mission_splitter.dart';
+import 'package:ymapper/main.dart';
+
+/// Lets the user split a DJI Fly mission and save each of its parts.
+///
+/// Pops with the number of files that were saved.
+class DjiExportDialog extends StatefulWidget {
+  const DjiExportDialog(
+      {super.key,
+      required this.waypoints,
+      required this.splitter,
+      required this.onSave});
+
+  final List<LatLng> waypoints;
+  final MissionSplitter splitter;
+
+  /// Returns `false` if the user cancelled
+  final Future<bool> Function(List<LatLng> waypoints, String fileName) onSave;
+
+  @override
+  State<DjiExportDialog> createState() => _DjiExportDialogState();
+}
+
+class _DjiExportDialogState extends State<DjiExportDialog> {
+  bool _limitWaypoints = prefs.getBool("djiSplitByWaypoints") ?? false;
+  int _maxWaypoints = prefs.getInt("djiSplitMaxWaypoints") ?? 180;
+  bool _limitTime = prefs.getBool("djiSplitByTime") ?? false;
+  int _maxMinutes = prefs.getInt("djiSplitMaxMinutes") ?? 25;
+
+  late List<MissionPart> _parts;
+
+  /// Indexes of the parts saved with the current limits
+  final Set<int> _saved = {};
+  int _savedCount = 0;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _split();
+  }
+
+  void _split() {
+    _parts = widget.splitter.split(widget.waypoints,
+        maxWaypoints: _limitWaypoints ? _maxWaypoints : null,
+        maxFlightTime: _limitTime ? Duration(minutes: _maxMinutes) : null);
+    _saved.clear();
+    _error = null;
+  }
+
+  void _updateLimits(VoidCallback update) {
+    setState(() {
+      update();
+      _split();
+    });
+    prefs.setBool("djiSplitByWaypoints", _limitWaypoints);
+    prefs.setInt("djiSplitMaxWaypoints", _maxWaypoints);
+    prefs.setBool("djiSplitByTime", _limitTime);
+    prefs.setInt("djiSplitMaxMinutes", _maxMinutes);
+  }
+
+  bool _isOverTime(MissionPart part) =>
+      _limitTime && part.flightTime > Duration(minutes: _maxMinutes);
+
+  Future<void> _save(int index) async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    var saved = false;
+    String? error;
+    try {
+      saved = await widget.onSave(
+          _parts[index].waypoints,
+          _parts.length == 1
+              ? "output.kmz"
+              : "output_${index + 1}_of_${_parts.length}.kmz");
+    } catch (e) {
+      error = "Could not save the file: $e";
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _error = error;
+      if (saved) {
+        _saved.add(index);
+        _savedCount++;
+      }
+    });
+  }
+
+  Widget _buildPart(int index) {
+    final part = _parts[index];
+    final minutes = (part.flightTime.inSeconds / 60).toStringAsFixed(1);
+    final overTime = _isOverTime(part);
+
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(_parts.length == 1 ? "Full mission" : "Flight ${index + 1}"),
+      subtitle: Text("${part.waypoints.length} waypoints, ~$minutes min",
+          style: overTime
+              ? TextStyle(color: Theme.of(context).colorScheme.error)
+              : null),
+      trailing: FilledButton.tonalIcon(
+          onPressed: _saving ? null : () => _save(index),
+          icon: Icon(_saved.contains(index) ? Icons.check : Icons.download),
+          label: Text(_saved.contains(index) ? "Saved" : "Save")),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final errorStyle = TextStyle(color: Theme.of(context).colorScheme.error);
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_saving) Navigator.of(context).pop(_savedCount);
+      },
+      child: AlertDialog(
+        title: const Text("Export for DJI Fly"),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                    "Large missions can be split into several files, to fly them one by one."),
+                SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text("Limit waypoints per flight"),
+                    value: _limitWaypoints,
+                    onChanged: _saving
+                        ? null
+                        : (value) =>
+                            _updateLimits(() => _limitWaypoints = value)),
+                if (_limitWaypoints)
+                  CustomTextField(
+                      labelText: "Max waypoints",
+                      min: MissionSplitter.minWaypoints.toDouble(),
+                      max: 1000,
+                      enabled: !_saving,
+                      defaultValue: _maxWaypoints,
+                      onChanged: (value) =>
+                          _updateLimits(() => _maxWaypoints = value.round())),
+                SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text("Limit flight time"),
+                    value: _limitTime,
+                    onChanged: _saving
+                        ? null
+                        : (value) => _updateLimits(() => _limitTime = value)),
+                if (_limitTime) ...[
+                  CustomTextField(
+                      labelText: "Max flight time (minutes)",
+                      min: 1,
+                      max: 120,
+                      enabled: !_saving,
+                      defaultValue: _maxMinutes,
+                      onChanged: (value) =>
+                          _updateLimits(() => _maxMinutes = value.round())),
+                  const Text(
+                      "Estimates include flying from and to the home point, but not climbing, braking at waypoints or wind. Leave some battery margin.",
+                      style: TextStyle(fontStyle: FontStyle.italic)),
+                ],
+                const Divider(),
+                if (_parts.any(_isOverTime))
+                  Text(
+                      "Some flights can't be made short enough for this time limit.",
+                      style: errorStyle),
+                for (var i = 0; i < _parts.length; i++) _buildPart(i),
+                if (_error != null) Text(_error!, style: errorStyle),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: _saving
+                  ? null
+                  : () => Navigator.of(context).pop(_savedCount),
+              child: const Text("Close")),
+        ],
+      ),
+    );
+  }
+}
