@@ -33,6 +33,10 @@ class DroneMappingEngine {
   /// Ground offset in meters (e.g., height of target surface above ground)
   final double groundOffset;
 
+  /// Fixed compass heading of the drone's nose in degrees, or null when the
+  /// nose follows the flight direction
+  final double? yaw;
+
   DroneMappingEngine({
     required this.altitude,
     required this.forwardOverlap,
@@ -44,6 +48,7 @@ class DroneMappingEngine {
     required this.imageHeight,
     required this.angle,
     required this.groundOffset,
+    this.yaw,
   });
 
   double get effectiveAltitude => altitude - groundOffset;
@@ -54,15 +59,38 @@ class DroneMappingEngine {
   double get footprintWidth => gsdX * imageWidth;
   double get footprintHeight => gsdY * imageHeight;
 
-  double get effectiveFootprintWidth => footprintWidth * (1 - sideOverlap);
-  double get effectiveFootprintHeight => footprintHeight * (1 - forwardOverlap);
+  // Compass bearings of the flight lines. The grid is laid out axis-aligned and
+  // then rotated clockwise by [angle].
+  double get _horizontalBearing => 90 + angle;
+  double get _verticalBearing => angle;
 
-  double get flightLineSpacing => footprintWidth * (1 - sideOverlap);
-  double get pathSpacing => footprintHeight * (1 - forwardOverlap);
+  /// Length of the image footprint measured along a flight line.
+  ///
+  /// The sensor height points along the drone's nose and the width across it.
+  /// When [yaw] is fixed, the footprint is turned relative to the flight line,
+  /// so this is the length of the line through its center in that direction.
+  double _footprintAlong(double lineBearing) {
+    if (yaw == null) return footprintHeight;
+    final relativeYaw = (yaw! - lineBearing) * pi / 180;
+    return min(footprintHeight / cos(relativeYaw).abs(),
+        footprintWidth / sin(relativeYaw).abs());
+  }
 
-  // Spacing for horizontal lines
-  double get horizontalLineSpacing => footprintHeight * (1 - sideOverlap);      // Y spacing (cross-track)
-  double get horizontalWaypointSpacing => footprintWidth * (1 - forwardOverlap); // X spacing (along-track)
+  /// Length of the image footprint measured perpendicular to a flight line.
+  double _footprintAcross(double lineBearing) =>
+      yaw == null ? footprintWidth : _footprintAlong(lineBearing + 90);
+
+  // Main pass
+  double get horizontalLineSpacing =>
+      _footprintAcross(_horizontalBearing) * (1 - sideOverlap);
+  double get horizontalWaypointSpacing =>
+      _footprintAlong(_horizontalBearing) * (1 - forwardOverlap);
+
+  // Fill grid cross pass
+  double get verticalLineSpacing =>
+      _footprintAcross(_verticalBearing) * (1 - sideOverlap);
+  double get verticalWaypointSpacing =>
+      _footprintAlong(_verticalBearing) * (1 - forwardOverlap);
 
   // Convert LatLng to local coordinate system (in meters)
   static List<Point> _latLngToMeters(List<LatLng> polygon) {
@@ -207,7 +235,7 @@ class DroneMappingEngine {
       }
 
       if (fillGrid) {
-        var lastHorizontal = waypoints.last;
+        var lastHorizontal = waypoints.isEmpty ? Point(minX, minY) : waypoints.last;
         var verticalWaypoints = _generateVerticalWaypoints(rotatedPolygon, createCameraPoints, lastHorizontal, minX, maxX, minY, maxY);
         waypoints.addAll(verticalWaypoints);
       }
@@ -230,17 +258,22 @@ class DroneMappingEngine {
       } else {
         // Horizontal first
         var horiz = _generateHorizontalWaypoints(rotatedPolygon, createCameraPoints, homeP, minX, maxX, minY, maxY);
-        var vert = _generateVerticalWaypoints(rotatedPolygon, createCameraPoints, horiz.last, minX, maxX, minY, maxY);
+        var vert = _generateVerticalWaypoints(rotatedPolygon, createCameraPoints, horiz.isEmpty ? homeP : horiz.last, minX, maxX, minY, maxY);
         var pathHF = [...horiz, ...vert];
         var pathHFRev = pathHF.reversed.toList();
 
         // Vertical first
         var vertF = _generateVerticalWaypoints(rotatedPolygon, createCameraPoints, homeP, minX, maxX, minY, maxY);
-        var horizA = _generateHorizontalWaypoints(rotatedPolygon, createCameraPoints, vertF.last, minX, maxX, minY, maxY);
+        var horizA = _generateHorizontalWaypoints(rotatedPolygon, createCameraPoints, vertF.isEmpty ? homeP : vertF.last, minX, maxX, minY, maxY);
         var pathVF = [...vertF, ...horizA];
         var pathVFRev = pathVF.reversed.toList();
 
-        var paths = [pathHF, pathHFRev, pathVF, pathVFRev];
+        var paths = [pathHF, pathHFRev, pathVF, pathVFRev]
+            .where((path) => path.isNotEmpty)
+            .toList();
+        if (paths.isEmpty) {
+          return [];
+        }
         var best = paths[0];
         var bestDist = _distance(best.last, homeP);
         for (var p in paths.skip(1)) {
@@ -259,8 +292,6 @@ class DroneMappingEngine {
   }
 
   List<Point> _generateVerticalWaypoints(List<Point> polygon, bool createCameraPoints,Point lastHorizontal, num minHorizontalX, num maxHorizontalX, num minHorizontalY, num maxHorizontalY) {
-    var verticalLineSpacing = footprintWidth * (1 - sideOverlap);  // Fixed bug: Use width for side overlap in vertical lines
-    var verticalWaypointSpacing = footprintHeight * (1 - forwardOverlap);
     num offset = verticalWaypointSpacing * 0.1;
 
     List<num> verticalYCoords = [];
@@ -337,8 +368,8 @@ class DroneMappingEngine {
   }
 
   List<Point> _generateHorizontalWaypoints(List<Point> polygon, bool createCameraPoints, Point previous, num minX, num maxX, num minY, num maxY) {
-    num lineSpacing = footprintHeight * (1 - sideOverlap);
-    num waypointSpacing = footprintWidth * (1 - forwardOverlap);
+    num lineSpacing = horizontalLineSpacing;
+    num waypointSpacing = horizontalWaypointSpacing;
     num offset = waypointSpacing * 0.1;
 
     List<num> alongCoords = [];
@@ -450,20 +481,16 @@ class DroneMappingEngine {
   }
 
   // if photo points aren't being generated then the operator will need to know
-  // the photo time interval for the timelapse/hyperlapse forward overlap
-  static double calculatePhotoTimeInterval({
-    required int altitude,
-    required double sensorHeight,
-    required double focalLength,
-    required int imageHeight,
-    required double forwardOverlap,
+  // the photo time interval for the timelapse/hyperlapse forward overlap.
+  // One interval covers the whole mission, so with fill grid the pass that
+  // needs the more frequent photos decides.
+  double photoTimeInterval({
     required double droneSpeed,
-    int groundOffset = 0,
+    bool fillGrid = false,
   }) {
-    double effectiveAltitude = altitude - groundOffset.toDouble();
-    double gsdY = (effectiveAltitude * sensorHeight) / (imageHeight * focalLength);
-    double footprintHeight = gsdY * imageHeight;
-    double spacing = footprintHeight * (1 - forwardOverlap);
+    final spacing = fillGrid
+        ? min(horizontalWaypointSpacing, verticalWaypointSpacing)
+        : horizontalWaypointSpacing;
     return spacing / droneSpeed;
   }
 

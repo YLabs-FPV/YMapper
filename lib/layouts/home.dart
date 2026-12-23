@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:ymapper/components/app_bar.dart';
-import 'package:ymapper/core/drone_mapping_engine.dart';
 import 'package:ymapper/github/update_checker.dart';
 import 'package:ymapper/layouts/aircraft.dart';
 import 'package:ymapper/layouts/camera.dart';
@@ -210,20 +209,7 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
   }
 
   void _buildMarkers(ValueListenables listenables) {
-    var droneMapping = DroneMappingEngine(
-      altitude: listenables.altitude.toDouble(),
-      forwardOverlap: listenables.forwardOverlap / 100,
-      sideOverlap: listenables.sideOverlap / 100,
-      sensorWidth: listenables.sensorWidth,
-      sensorHeight: listenables.sensorHeight,
-      focalLength: listenables.focalLength,
-      imageWidth: listenables.imageWidth,
-      imageHeight: listenables.imageHeight,
-      angle: listenables.rotation.toDouble(),
-      groundOffset: listenables.groundOffset.toDouble(),
-    );
-
-    var waypoints = droneMapping.generateWaypoints(
+    var waypoints = listenables.mappingEngine.generateWaypoints(
         listenables.polygon,
         listenables.createCameraPoints,
         listenables.fillGrid,
