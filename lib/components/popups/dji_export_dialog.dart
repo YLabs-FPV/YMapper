@@ -25,10 +25,21 @@ class DjiExportDialog extends StatefulWidget {
 }
 
 class _DjiExportDialogState extends State<DjiExportDialog> {
+  // Lower limits would only create lots of tiny flights
+  static const _waypointsRange = (min: 20, max: 1000);
+  static const _minutesRange = (min: 5, max: 120);
+
   bool _limitWaypoints = prefs.getBool("djiSplitByWaypoints") ?? false;
-  int _maxWaypoints = prefs.getInt("djiSplitMaxWaypoints") ?? 180;
+  int _maxWaypoints = (prefs.getInt("djiSplitMaxWaypoints") ?? 180)
+      .clamp(_waypointsRange.min, _waypointsRange.max);
   bool _limitTime = prefs.getBool("djiSplitByTime") ?? false;
-  int _maxMinutes = prefs.getInt("djiSplitMaxMinutes") ?? 25;
+  int _maxMinutes = (prefs.getInt("djiSplitMaxMinutes") ?? 25)
+      .clamp(_minutesRange.min, _minutesRange.max);
+
+  /// Shown while the typed limit is too low. The last valid limit is kept,
+  /// but nothing can be saved until it's corrected.
+  String? _waypointsError;
+  String? _minutesError;
 
   late List<MissionPart> _parts;
 
@@ -62,6 +73,28 @@ class _DjiExportDialogState extends State<DjiExportDialog> {
     prefs.setBool("djiSplitByTime", _limitTime);
     prefs.setInt("djiSplitMaxMinutes", _maxMinutes);
   }
+
+  String? _validate(double value, int min) =>
+      value < min ? "Too low, enter at least $min" : null;
+
+  void _onMaxWaypointsChanged(double value) {
+    final error = _validate(value, _waypointsRange.min);
+    setState(() => _waypointsError = error);
+    if (error == null && value.round() != _maxWaypoints) {
+      _updateLimits(() => _maxWaypoints = value.round());
+    }
+  }
+
+  void _onMaxMinutesChanged(double value) {
+    final error = _validate(value, _minutesRange.min);
+    setState(() => _minutesError = error);
+    if (error == null && value.round() != _maxMinutes) {
+      _updateLimits(() => _maxMinutes = value.round());
+    }
+  }
+
+  bool get _canSave =>
+      !_saving && _waypointsError == null && _minutesError == null;
 
   bool _isOverTime(MissionPart part) =>
       _limitTime && part.flightTime > Duration(minutes: _maxMinutes);
@@ -108,7 +141,7 @@ class _DjiExportDialogState extends State<DjiExportDialog> {
               ? TextStyle(color: Theme.of(context).colorScheme.error)
               : null),
       trailing: FilledButton.tonalIcon(
-          onPressed: _saving ? null : () => _save(index),
+          onPressed: _canSave ? () => _save(index) : null,
           icon: Icon(_saved.contains(index) ? Icons.check : Icons.download),
           label: Text(_saved.contains(index) ? "Saved" : "Save")),
     );
@@ -127,8 +160,9 @@ class _DjiExportDialogState extends State<DjiExportDialog> {
         title: const Text("Export for DJI Fly"),
         content: SizedBox(
           width: 420,
-          child: SingleChildScrollView(
-            child: Column(
+          child: CustomScrollView(shrinkWrap: true, slivers: [
+            SliverToBoxAdapter(
+                child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -140,33 +174,38 @@ class _DjiExportDialogState extends State<DjiExportDialog> {
                     value: _limitWaypoints,
                     onChanged: _saving
                         ? null
-                        : (value) =>
-                            _updateLimits(() => _limitWaypoints = value)),
+                        : (value) => _updateLimits(() {
+                              _limitWaypoints = value;
+                              _waypointsError = null;
+                            })),
                 if (_limitWaypoints)
                   CustomTextField(
                       labelText: "Max waypoints",
-                      min: MissionSplitter.minWaypoints.toDouble(),
-                      max: 1000,
+                      min: _waypointsRange.min.toDouble(),
+                      max: _waypointsRange.max.toDouble(),
+                      errorText: _waypointsError,
                       enabled: !_saving,
                       defaultValue: _maxWaypoints,
-                      onChanged: (value) =>
-                          _updateLimits(() => _maxWaypoints = value.round())),
+                      onChanged: _onMaxWaypointsChanged),
                 SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text("Limit flight time"),
                     value: _limitTime,
                     onChanged: _saving
                         ? null
-                        : (value) => _updateLimits(() => _limitTime = value)),
+                        : (value) => _updateLimits(() {
+                              _limitTime = value;
+                              _minutesError = null;
+                            })),
                 if (_limitTime) ...[
                   CustomTextField(
                       labelText: "Max flight time (minutes)",
-                      min: 1,
-                      max: 120,
+                      min: _minutesRange.min.toDouble(),
+                      max: _minutesRange.max.toDouble(),
+                      errorText: _minutesError,
                       enabled: !_saving,
                       defaultValue: _maxMinutes,
-                      onChanged: (value) =>
-                          _updateLimits(() => _maxMinutes = value.round())),
+                      onChanged: _onMaxMinutesChanged),
                   const Text(
                       "Estimates include flying from and to the home point, but not climbing, braking at waypoints or wind. Leave some battery margin.",
                       style: TextStyle(fontStyle: FontStyle.italic)),
@@ -176,11 +215,14 @@ class _DjiExportDialogState extends State<DjiExportDialog> {
                   Text(
                       "Some flights can't be made short enough for this time limit.",
                       style: errorStyle),
-                for (var i = 0; i < _parts.length; i++) _buildPart(i),
                 if (_error != null) Text(_error!, style: errorStyle),
               ],
-            ),
-          ),
+            )),
+            // Built lazily, there can be hundreds of flights
+            SliverList.builder(
+                itemCount: _parts.length,
+                itemBuilder: (context, index) => _buildPart(index)),
+          ]),
         ),
         actions: [
           TextButton(

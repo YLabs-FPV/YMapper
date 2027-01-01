@@ -69,7 +69,13 @@ void main() {
   tearDown(() => directory.deleteSync(recursive: true));
 
   Future<ValueListenables> openDialog(
-      WidgetTester tester, Map<String, Object> settings) async {
+      WidgetTester tester, Map<String, Object> settings,
+      {int waypoints = 25}) async {
+    // Tall enough to show a few flights, since they are built lazily
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1200);
+    addTearDown(tester.view.reset);
+
     SharedPreferences.setMockInitialValues(
         {"djiWarningDoNotShow": true, ...settings});
     prefs = await SharedPreferences.getInstance();
@@ -77,7 +83,7 @@ void main() {
     final listenables = ValueListenables()
       ..createCameraPoints = true
       ..photoLocations = [
-        for (var i = 0; i < 25; i++) LatLng(1 + i * 0.001, 2)
+        for (var i = 0; i < waypoints; i++) LatLng(1 + i * 0.001, 2)
       ];
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: listenables,
@@ -113,11 +119,16 @@ void main() {
 
   testWidgets("saves each part in its own file", (tester) async {
     final listenables = await openDialog(
-        tester, {"djiSplitByWaypoints": true, "djiSplitMaxWaypoints": 10});
+        tester, {"djiSplitByWaypoints": true, "djiSplitMaxWaypoints": 20},
+        waypoints: 50);
     expect(find.textContaining("Flight "), findsNWidgets(3));
 
-    for (var i = 0; i < 3; i++) {
-      await tapSave(tester, find.text("Save").first);
+    for (var i = 1; i <= 3; i++) {
+      await tapSave(
+          tester,
+          find.descendant(
+              of: find.widgetWithText(ListTile, "Flight $i"),
+              matching: find.text("Save")));
     }
     expect(find.text("Saved"), findsNWidgets(3));
 
@@ -125,7 +136,7 @@ void main() {
       for (var i = 1; i <= 3; i++)
         readCoordinates(File("${directory.path}/output_${i}_of_3.kmz"))
     ];
-    expect(coordinates.map((part) => part.length), [10, 10, 5]);
+    expect(coordinates.map((part) => part.length), [20, 20, 10]);
     expect(coordinates.expand((part) => part), [
       for (final point in listenables.photoLocations)
         "${point.longitude},${point.latitude}"
@@ -139,6 +150,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text("Flight 2"), findsOneWidget);
     expect(prefs.getBool("djiSplitByTime"), true);
+  });
+
+  testWidgets("allows typing through values below the minimum",
+      (tester) async {
+    await openDialog(tester, {"djiSplitByWaypoints": true}, waypoints: 250);
+    final field = find.byType(TextField);
+    FilledButton saveButton() => tester.widget(find
+        .ancestor(
+            of: find.text("Save").first,
+            matching: find.bySubtype<FilledButton>())
+        .first);
+
+    for (final text in ["", "1", "10"]) {
+      await tester.enterText(field, text);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, text);
+      expect(find.text("Too low, enter at least 20"), findsOneWidget);
+      expect(saveButton().onPressed, isNull);
+      expect(prefs.getInt("djiSplitMaxWaypoints"), isNull);
+    }
+
+    await tester.enterText(field, "100");
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Too low"), findsNothing);
+    expect(saveButton().onPressed, isNotNull);
+    expect(prefs.getInt("djiSplitMaxWaypoints"), 100);
+    expect(find.text("Flight 3"), findsOneWidget);
+  });
+
+  testWidgets("restores the last valid limit when leaving the field",
+      (tester) async {
+    await openDialog(tester, {"djiSplitByTime": true});
+    await tester.enterText(find.byType(TextField), "2");
+    await tester.pumpAndSettle();
+    expect(find.text("Too low, enter at least 5"), findsOneWidget);
+
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Too low"), findsNothing);
+    expect(find.text("25"), findsOneWidget);
+  });
+
+  testWidgets("only builds the visible flights, and raises old low limits",
+      (tester) async {
+    await openDialog(
+        tester, {"djiSplitByWaypoints": true, "djiSplitMaxWaypoints": 2},
+        waypoints: 10000);
+    expect(find.text("20"), findsOneWidget);
+    expect(find.text("Flight 1"), findsOneWidget);
+    expect(find.byType(ListTile).evaluate().length, lessThan(30));
   });
 
   testWidgets("does not report success when cancelled", (tester) async {
