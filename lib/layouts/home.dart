@@ -64,7 +64,7 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
     // Preload aircraft settings
     final aircraftSettings = AircraftSettings.getAircraftSettings();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      listenables.altitude = aircraftSettings.altitude;
+      listenables.exactAltitude = aircraftSettings.altitude;
       listenables.speed = aircraftSettings.speed;
       listenables.forwardOverlap = aircraftSettings.forwardOverlap;
       listenables.sideOverlap = aircraftSettings.sideOverlap;
@@ -75,7 +75,7 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
       listenables.customYawAngle = aircraftSettings.customYawAngle;
       listenables.onFinished = aircraftSettings.finishAction;
       listenables.rcLostAction = aircraftSettings.rcLostAction;
-      listenables.groundOffset = aircraftSettings.groundOffset;
+      listenables.exactGroundOffset = aircraftSettings.groundOffset;
     });
 
     var cameraPresets = PresetManager.getPresets();
