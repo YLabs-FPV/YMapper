@@ -2,6 +2,7 @@ import 'package:ymapper/layouts/home.dart';
 import 'package:ymapper/presets/preset_manager.dart';
 import 'package:ymapper/shared/map_provider.dart';
 import 'package:ymapper/shared/theme_manager.dart';
+import 'package:ymapper/shared/units.dart';
 import 'package:ymapper/shared/value_listeneables.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +27,7 @@ class MyApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (context) => ValueListenables()),
         ChangeNotifierProvider(create: (context) => ThemeManager()),
+        ChangeNotifierProvider(create: (context) => UnitsManager()),
         ChangeNotifierProvider(create: (context) => MapProvider()),
       ],
       child: DynamicColorBuilder(builder: (lightColorScheme, darkColorScheme) {

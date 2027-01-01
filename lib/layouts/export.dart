@@ -249,7 +249,7 @@ class ExportBarState extends State<ExportBar> {
           latitude: photoLocation.latitude,
           longitude: photoLocation.longitude,
           altitude: listenables.altitude,
-          speed: listenables.speed.toInt(),
+          speed: listenables.speed.round(),
           heading: heading,
           gimbalPitch: listenables.cameraAngle,
           gimbalMode: litchi.GimbalMode.interpolate,

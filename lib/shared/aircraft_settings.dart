@@ -5,8 +5,9 @@ import 'package:ymapper/shared/yaw_mode.dart';
 import 'package:dji_waypoint_engine/engine.dart';
 
 class AircraftSettings {
-  int altitude;
-  int groundOffset;
+  /// Altitude and ground offset in meters, as they were entered
+  double altitude;
+  double groundOffset;
   double speed;
   int forwardOverlap;
   int sideOverlap;
@@ -35,8 +36,11 @@ class AircraftSettings {
 
   Map<String, dynamic> toJson() {
     return {
-      'altitude': altitude,
-      'groundOffset': groundOffset,
+      // Older versions can only read whole meters
+      'altitude': altitude.round(),
+      'groundOffset': groundOffset.round(),
+      'exactAltitude': altitude,
+      'exactGroundOffset': groundOffset,
       'speed': speed,
       'forwardOverlap': forwardOverlap,
       'sideOverlap': sideOverlap,
@@ -52,8 +56,9 @@ class AircraftSettings {
 
   factory AircraftSettings.fromJson(Map<String, dynamic> json) {
     return AircraftSettings(
-      altitude: json['altitude'] ?? 50,
-      groundOffset: json['groundOffset'] ?? 0,
+      altitude: ((json['exactAltitude'] ?? json['altitude'] ?? 50) as num).toDouble(),
+      groundOffset: ((json['exactGroundOffset'] ?? json['groundOffset'] ?? 0) as num)
+          .toDouble(),
       speed: json['speed'] ?? 4.0,
       forwardOverlap: json['forwardOverlap'] ?? 60,
       sideOverlap: json['sideOverlap'] ?? 40,

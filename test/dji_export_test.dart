@@ -212,4 +212,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text("Mission exported successfully"), findsNothing);
   });
+
+  testWidgets("rounds the Litchi speed to whole m/s", (tester) async {
+    SharedPreferences.setMockInitialValues({"litchiWarningDoNotShow": true});
+    prefs = await SharedPreferences.getInstance();
+    final listenables = ValueListenables()
+      ..photoLocations = const [LatLng(1, 2), LatLng(1.001, 2)];
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: listenables,
+        child: const MaterialApp(home: Scaffold(body: ExportBar()))));
+
+    // 8.9 mph, 10 mph and a metric value
+    for (final (speed, exported) in [(3.9787, "4"), (4.4704, "4"), (4.5, "5")]) {
+      listenables.speed = speed;
+      await tester.pump();
+      await tapSave(tester, find.textContaining("Litchi"));
+
+      final rows = File("${directory.path}/litchi_mission.csv")
+          .readAsStringSync()
+          .split("\r\n")
+          .map((row) => row.split(","))
+          .toList();
+      final column = rows.first.indexOf("speed(m/s)");
+      expect(rows.skip(1).map((row) => row[column]), [exported, exported]);
+    }
+  });
 }
