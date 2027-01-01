@@ -1,4 +1,5 @@
 import 'package:ymapper/core/drone_mapping_engine.dart';
+import 'package:ymapper/shared/units.dart';
 import 'package:ymapper/shared/value_listeneables.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -14,9 +15,10 @@ class _InfoState extends State<Info> {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(child:
-        Consumer<ValueListenables>(builder: (context, listenables, child) {
-      var totalDistance = 0;
-      var area = 0;
+        Consumer2<ValueListenables, UnitsManager>(
+            builder: (context, listenables, units, child) {
+      var totalDistance = 0.0;
+      var area = 0.0;
       var recommendedShutterSpeed = "0";
       var photoTimeInterval = 0.0;
       // Run-ins have no photo and no delay
@@ -30,9 +32,8 @@ class _InfoState extends State<Info> {
             listenables.takeoffLine?.points ?? []);
         var returnDistance = DroneMappingEngine.calculateTotalDistance(
             listenables.returnLine?.points ?? []);
-        totalDistance =
-            (mainDistance + takeoffDistance + returnDistance).round();
-        area = DroneMappingEngine.calculateArea(listenables.polygon).round();
+        totalDistance = mainDistance + takeoffDistance + returnDistance;
+        area = DroneMappingEngine.calculateArea(listenables.polygon);
         recommendedShutterSpeed =
             DroneMappingEngine.calculateRecommendedShutterSpeed(
           altitude: listenables.altitude - listenables.groundOffset,
@@ -41,14 +42,9 @@ class _InfoState extends State<Info> {
           imageWidth: listenables.imageWidth,
           droneSpeed: listenables.speed,
         );
-        photoTimeInterval = DroneMappingEngine.calculatePhotoTimeInterval(
-          altitude: listenables.altitude,
-          sensorHeight: listenables.sensorHeight,
-          focalLength: listenables.focalLength,
-          imageHeight: listenables.imageHeight,
-          forwardOverlap: listenables.forwardOverlap / 100.0,
+        photoTimeInterval = listenables.mappingEngine.photoTimeInterval(
           droneSpeed: listenables.speed,
-          groundOffset: listenables.groundOffset,
+          fillGrid: listenables.fillGrid,
         );
       }
 
@@ -94,10 +90,12 @@ class _InfoState extends State<Info> {
                     "Number of waypoints: $pointCount",
                     style: const TextStyle(fontSize: 16)),
               const Divider(),
-              Text("Flight distance: $totalDistance m",
+              Text(
+                  "Flight distance: ${units.system.formatDistance(totalDistance)}",
                   style: const TextStyle(fontSize: 16)),
               const Divider(),
-              Text("Area: $area m²", style: const TextStyle(fontSize: 16)),
+              Text("Area: ${units.system.formatArea(area)}",
+                  style: const TextStyle(fontSize: 16)),
               const Divider(),
               Text(
                   "Estimated flight time: ${(((totalDistance / listenables.speed) + (pointCount * listenables.delayAtWaypoint)) / 60).round()} minutes",

@@ -1,5 +1,6 @@
 import 'package:ymapper/core/mission_waypoint.dart';
 import 'package:ymapper/presets/camera_preset.dart';
+import 'package:ymapper/core/drone_mapping_engine.dart';
 import 'package:ymapper/shared/yaw_mode.dart';
 import 'package:dji_waypoint_engine/engine.dart';
 import 'package:flutter/material.dart';
@@ -7,21 +8,33 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 class ValueListenables extends ChangeNotifier {
-  /// Altitude in meters
-  final _altitude = ValueNotifier<int>(50);
-  int get altitude => _altitude.value;
-  set altitude(int value) {
-    _altitude.value = value;
+  /// Altitude in meters, as it was entered
+  ///
+  /// Values entered in feet are usually not whole meters. They are kept to
+  /// show the same value back, but missions only use whole meters.
+  final _exactAltitude = ValueNotifier<double>(50);
+  double get exactAltitude => _exactAltitude.value;
+  set exactAltitude(double value) {
+    _exactAltitude.value = value;
     notifyListeners();
   }
 
-  /// Ground offset in metres (e.g., rooftop height above ground)
-  final _groundOffset = ValueNotifier<int>(0);
-  int get groundOffset => _groundOffset.value;
-  set groundOffset(int value) {
-    _groundOffset.value = value;
+  /// Altitude in whole meters, used for calculations and exports
+  int get altitude => exactAltitude.round();
+
+  /// Ground offset in metres (e.g., rooftop height above ground), as it was entered
+  ///
+  /// Values entered in feet are usually not whole meters. They are kept to
+  /// show the same value back, but missions only use whole meters.
+  final _exactGroundOffset = ValueNotifier<double>(0);
+  double get exactGroundOffset => _exactGroundOffset.value;
+  set exactGroundOffset(double value) {
+    _exactGroundOffset.value = value;
     notifyListeners();
   }
+
+  /// Ground offset in whole meters, used for calculations and exports
+  int get groundOffset => exactGroundOffset.round();
 
   /// Forward overlap in percentage
   final _forwardOverlap = ValueNotifier<int>(60);
@@ -77,6 +90,22 @@ class ValueListenables extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Mapping engine configured with the current settings
+  DroneMappingEngine get mappingEngine => DroneMappingEngine(
+        altitude: altitude.toDouble(),
+        forwardOverlap: forwardOverlap / 100,
+        sideOverlap: sideOverlap / 100,
+        sensorWidth: sensorWidth,
+        sensorHeight: sensorHeight,
+        focalLength: focalLength,
+        imageWidth: imageWidth,
+        imageHeight: imageHeight,
+        angle: rotation.toDouble(),
+        groundOffset: groundOffset.toDouble(),
+        runInDistance: lineRunIn,
+        yaw: yawMode == YawMode.customAngle ? customYawAngle.toDouble() : null,
+      );
+
   /// Sensor width in mm
   final _sensorWidth = ValueNotifier<double>(13.2);
   double get sensorWidth => _sensorWidth.value;
@@ -126,9 +155,9 @@ class ValueListenables extends ChangeNotifier {
   }
 
   /// Straight run-in before each flight line in meters
-  final _lineRunIn = ValueNotifier<int>(0);
-  int get lineRunIn => _lineRunIn.value;
-  set lineRunIn(int value) {
+  final _lineRunIn = ValueNotifier<double>(0);
+  double get lineRunIn => _lineRunIn.value;
+  set lineRunIn(double value) {
     _lineRunIn.value = value;
     notifyListeners();
   }

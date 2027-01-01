@@ -1,9 +1,12 @@
 import 'package:ymapper/core/drone_mapper_format.dart';
+import 'package:ymapper/core/mission_splitter.dart';
+import 'package:ymapper/core/mission_waypoint.dart';
 import 'package:ymapper/shared/map_provider.dart';
 import 'package:flutter_map/flutter_map.dart' hide Polygon;
 import 'package:geoxml/geoxml.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:universal_io/io.dart';
+import 'package:ymapper/components/popups/dji_export_dialog.dart';
 import 'package:ymapper/components/popups/dji_load_alert.dart';
 import 'package:ymapper/components/popups/litchi_load_alert.dart';
 import 'package:ymapper/main.dart';
@@ -27,6 +30,40 @@ class ExportBar extends StatefulWidget {
 
 class ExportBarState extends State<ExportBar> {
   Future<void> _exportForDJIFly(ValueListenables listenables) async {
+    // Copied because the list can be regenerated while the dialog is open
+    final waypoints = List.of(listenables.waypoints);
+
+    if (waypoints.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("No waypoints to export. Please add waypoints first")));
+      return;
+    }
+
+    final savedCount = await showDialog<int>(
+        context: context,
+        builder: (context) => DjiExportDialog(
+            waypoints: waypoints,
+            splitter: MissionSplitter(
+                homePoint: listenables.homePoint,
+                speed: listenables.speed,
+                delayAtWaypoint: listenables.delayAtWaypoint,
+                shareBoundaryWaypoint: !listenables.createCameraPoints),
+            onSave: (waypoints, fileName) =>
+                _saveKmz(_buildDjiKmz(listenables, waypoints), fileName)));
+
+    if (!mounted || savedCount == null || savedCount == 0) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Mission exported successfully")));
+
+    if (!(prefs.getBool("djiWarningDoNotShow") ?? false)) {
+      showDialog(context: context, builder: (context) => const DjiLoadAlert());
+    }
+  }
+
+  /// Creates a DJI Fly mission which flies through the [waypoints]
+  Uint8List _buildDjiKmz(
+      ValueListenables listenables, List<MissionWaypoint> waypoints) {
     var missionConfig = MissionConfig(
 
         /// Always fly safely
@@ -65,13 +102,7 @@ class ExportBarState extends State<ExportBar> {
             /// Not sure why duplication is necessary
             missionConfig: missionConfig));
 
-    var placemarks = _generateDjiPlacemarks(listenables);
-
-    if (placemarks.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("No waypoints to export. Please add waypoints first")));
-      return;
-    }
+    var placemarks = _generateDjiPlacemarks(listenables, waypoints);
 
     var waylines = WaylinesWpml(
         document: WpmlDocumentElement(
@@ -95,54 +126,43 @@ class ExportBarState extends State<ExportBar> {
         Uint8List.fromList(waylinesString.codeUnits)));
 
     var zipData = encoder.encode(archive);
-    var zipBytes = Uint8List.fromList(zipData!);
+    return Uint8List.fromList(zipData!);
+  }
 
-    String? outputPath;
-
-    if (!kIsWeb) {
-      outputPath = await FilePicker.saveFile(
-          type: FileType.custom,
-          fileName: "output",
-          allowedExtensions: ["kmz"],
-          dialogTitle: "Save Mission");
-
-      if (outputPath == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text("Mission export cancelled")));
-        }
-        return;
-      }
-
-      // File Saver does not save the file on Desktop platforms
-      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-        if (!outputPath.endsWith(".kmz")) {
-          outputPath += ".kmz";
-        }
-        // Save file for non-web platforms
-        final file = File(outputPath);
-        await file.writeAsBytes(zipBytes);
-      }
-    } else {
-      // Save file for web platform
-      outputPath = "output.kmz";
-      final blob = html.Blob([zipBytes], 'application/octet-stream');
+  /// Returns `false` if the user cancelled
+  Future<bool> _saveKmz(Uint8List bytes, String fileName) async {
+    if (kIsWeb) {
+      final blob = html.Blob([bytes], 'application/octet-stream');
       final url = html.Url.createObjectUrlFromBlob(blob);
       html.AnchorElement(href: url)
-        ..setAttribute("download", "output.kmz")
+        ..setAttribute("download", fileName)
         ..click();
       html.Url.revokeObjectUrl(url);
+      return true;
     }
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Mission exported successfully")));
+    final isDesktop =
+        Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-      if (!(prefs.getBool("djiWarningDoNotShow") ?? false)) {
-        showDialog(
-            context: context, builder: (context) => const DjiLoadAlert());
+    var outputPath = await FilePicker.saveFile(
+        type: FileType.custom,
+        fileName: fileName,
+        allowedExtensions: ["kmz"],
+        dialogTitle: "Save Mission",
+
+        // Mobile platforms write the file themselves and require the bytes,
+        // on desktop it's written below to ensure it has the right extension
+        bytes: isDesktop ? null : bytes);
+
+    if (outputPath == null) return false;
+
+    if (isDesktop) {
+      if (!outputPath.endsWith(".kmz")) {
+        outputPath += ".kmz";
       }
+      await File(outputPath).writeAsBytes(bytes);
     }
+    return true;
   }
 
   Future<void> _exportForLithi(ValueListenables listenables) async {
@@ -232,7 +252,7 @@ class ExportBarState extends State<ExportBar> {
           latitude: photoLocation.latitude,
           longitude: photoLocation.longitude,
           altitude: listenables.altitude,
-          speed: listenables.speed.toInt(),
+          speed: listenables.speed.round(),
           heading: heading,
           gimbalPitch: listenables.cameraAngle,
           gimbalMode: litchi.GimbalMode.interpolate,
@@ -268,12 +288,13 @@ class ExportBarState extends State<ExportBar> {
             headingPathMode: HeadingPathMode.followBadArc);
   }
 
-  List<Placemark> _generateDjiPlacemarks(ValueListenables listenables) {
+  List<Placemark> _generateDjiPlacemarks(
+      ValueListenables listenables, List<MissionWaypoint> waypoints) {
     var placemarks = <Placemark>[];
 
-    for (var id = 0; id < listenables.waypoints.length; id++) {
-      var isRunIn = listenables.waypoints[id].isRunIn;
-      var photoLocation = listenables.waypoints[id].position;
+    for (var id = 0; id < waypoints.length; id++) {
+      var isRunIn = waypoints[id].isRunIn;
+      var photoLocation = waypoints[id].position;
       placemarks.add(Placemark(
           point: WaypointPoint(
               longitude: photoLocation.longitude,

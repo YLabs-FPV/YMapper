@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:ymapper/shared/aircraft_settings.dart';
 import 'package:dji_waypoint_engine/engine.dart';
 import 'package:ymapper/components/text_field.dart';
+import 'package:ymapper/shared/units.dart';
 import 'package:ymapper/shared/value_listeneables.dart';
 import 'package:ymapper/shared/yaw_mode.dart';
 import 'package:flutter/material.dart';
@@ -16,8 +19,8 @@ class AircraftBar extends StatefulWidget {
 class _AircraftBarState extends State<AircraftBar> {
   void _updateSettings(ValueListenables listenables) {
     AircraftSettings.saveAircraftSettings(AircraftSettings(
-      altitude: listenables.altitude,
-      groundOffset: listenables.groundOffset,
+      altitude: listenables.exactAltitude,
+      groundOffset: listenables.exactGroundOffset,
       speed: listenables.speed,
       forwardOverlap: listenables.forwardOverlap,
       sideOverlap: listenables.sideOverlap,
@@ -34,7 +37,18 @@ class _AircraftBarState extends State<AircraftBar> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<ValueListenables>(builder: (context, listenables, child) {
+    return Consumer2<ValueListenables, UnitsManager>(
+        builder: (context, listenables, units, child) {
+      final system = units.system;
+      final speedUnit = units.speedUnit;
+
+      final minAltitude = ceilTo(
+          system.fromMeters(math.max(10, listenables.exactGroundOffset + 1)),
+          0);
+      final maxAltitude = floorTo(system.fromMeters(500), 0);
+      final maxGroundOffset =
+          floorTo(system.fromMeters(listenables.exactAltitude - 1), 0);
+
       return SingleChildScrollView(
         child: Column(
           children: [
@@ -45,33 +59,43 @@ class _AircraftBarState extends State<AircraftBar> {
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    // The keys reset the fields when their unit changes
                     CustomTextField(
-                        labelText: "Altitude (m)",
-                        min: listenables.groundOffset < 10
-                            ? 10
-                            : listenables.groundOffset + 1,
-                        max: 500,
-                        onChanged: (m) {
-                          listenables.altitude = m.round();
+                        key: ValueKey(("altitude", system)),
+                        labelText: "Altitude (${system.symbol})",
+                        min: math.min(minAltitude, maxAltitude),
+                        max: maxAltitude,
+                        onChanged: (value) {
+                          listenables.exactAltitude = system.toMeters(value);
                           _updateSettings(listenables);
                         },
-                        defaultValue: listenables.altitude),
+                        defaultValue: roundTo(
+                            system.fromMeters(listenables.exactAltitude), 0)),
                     CustomTextField(
-                        labelText: "Ground offset (m)",
+                        key: ValueKey(("groundOffset", system)),
+                        labelText: "Ground offset (${system.symbol})",
                         min: 0,
-                        max: listenables.altitude - 1,
-                        onChanged: (m) {
-                          listenables.groundOffset = m.round();
+                        // The altitude can be too low while it's being typed
+                        max: math.max(0, maxGroundOffset),
+                        onChanged: (value) {
+                          listenables.exactGroundOffset =
+                              system.toMeters(value);
                           _updateSettings(listenables);
                         },
-                        defaultValue: listenables.groundOffset),
+                        defaultValue: roundTo(
+                            system.fromMeters(listenables.exactGroundOffset),
+                            0)),
                     CustomTextField(
-                        labelText: "Speed (m/s)",
-                        min: 0.1,
-                        max: 9,
-                        defaultValue: listenables.speed,
-                        onChanged: (speed) {
-                          listenables.speed = speed;
+                        key: ValueKey(("speed", speedUnit)),
+                        labelText: "Speed (${speedUnit.symbol})",
+                        min: ceilTo(speedUnit.fromMetersPerSecond(0.1), 1),
+                        max: floorTo(speedUnit.fromMetersPerSecond(9), 1),
+                        defaultValue: roundTo(
+                            speedUnit.fromMetersPerSecond(listenables.speed),
+                            1),
+                        onChanged: (value) {
+                          listenables.speed =
+                              speedUnit.toMetersPerSecond(value);
                           _updateSettings(listenables);
                         },
                         decimals: 1),
@@ -251,15 +275,17 @@ class _AircraftBarState extends State<AircraftBar> {
             ),
             Card(
               child: CustomTextField(
-                labelText: "Line run-in (m)",
+                key: ValueKey(("lineRunIn", system)),
+                labelText: "Line run-in (${system.symbol})",
                 helperText: listenables.lineRunIn > 0
-                    ? "The drone will fly up to ${listenables.lineRunIn} m outside the area. Check for obstacles and airspace limits"
+                    ? "The drone will fly up to ${system.formatDistance(listenables.lineRunIn)} outside the area. Check for obstacles and airspace limits"
                     : "Fly straight before each line so the turn is finished before the first photo",
                 min: 0,
-                max: 100,
-                defaultValue: listenables.lineRunIn,
-                onChanged: (meters) {
-                  listenables.lineRunIn = meters.round();
+                max: floorTo(system.fromMeters(100), 0),
+                defaultValue:
+                    roundTo(system.fromMeters(listenables.lineRunIn), 0),
+                onChanged: (value) {
+                  listenables.lineRunIn = system.toMeters(value);
                   _updateSettings(listenables);
                 },
               ),

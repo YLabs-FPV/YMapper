@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:ymapper/components/app_bar.dart';
-import 'package:ymapper/core/drone_mapping_engine.dart';
 import 'package:ymapper/github/update_checker.dart';
 import 'package:ymapper/layouts/aircraft.dart';
 import 'package:ymapper/layouts/camera.dart';
@@ -65,7 +64,7 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
     // Preload aircraft settings
     final aircraftSettings = AircraftSettings.getAircraftSettings();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      listenables.altitude = aircraftSettings.altitude;
+      listenables.exactAltitude = aircraftSettings.altitude;
       listenables.speed = aircraftSettings.speed;
       listenables.forwardOverlap = aircraftSettings.forwardOverlap;
       listenables.sideOverlap = aircraftSettings.sideOverlap;
@@ -77,7 +76,7 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
       listenables.customYawAngle = aircraftSettings.customYawAngle;
       listenables.onFinished = aircraftSettings.finishAction;
       listenables.rcLostAction = aircraftSettings.rcLostAction;
-      listenables.groundOffset = aircraftSettings.groundOffset;
+      listenables.exactGroundOffset = aircraftSettings.groundOffset;
     });
 
     var cameraPresets = PresetManager.getPresets();
@@ -211,21 +210,7 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
   }
 
   void _buildMarkers(ValueListenables listenables) {
-    var droneMapping = DroneMappingEngine(
-      altitude: listenables.altitude.toDouble(),
-      forwardOverlap: listenables.forwardOverlap / 100,
-      sideOverlap: listenables.sideOverlap / 100,
-      sensorWidth: listenables.sensorWidth,
-      sensorHeight: listenables.sensorHeight,
-      focalLength: listenables.focalLength,
-      imageWidth: listenables.imageWidth,
-      imageHeight: listenables.imageHeight,
-      angle: listenables.rotation.toDouble(),
-      groundOffset: listenables.groundOffset.toDouble(),
-      runInDistance: listenables.lineRunIn.toDouble(),
-    );
-
-    var missionWaypoints = droneMapping.generateWaypoints(
+    var missionWaypoints = listenables.mappingEngine.generateWaypoints(
         listenables.polygon,
         listenables.createCameraPoints,
         listenables.fillGrid,

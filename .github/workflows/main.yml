@@ -32,6 +32,9 @@ jobs:
       - name: Analyze project source
         run: flutter analyze
 
+      - name: Test app
+        run: flutter test
+
       - name: Test dji_waypoint_engine
         working-directory: ./packages/dji_waypoint_engine
         run: dart test

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'popups/litchi_load_alert.dart';
+import 'popups/units_dialog.dart';
 
 class MappingAppBar extends StatefulWidget implements PreferredSizeWidget {
   const MappingAppBar({super.key});
@@ -59,6 +60,13 @@ class _MappingAppBarState extends State<MappingAppBar> {
                     title: const Text("Theme"),
                   )),
               const PopupMenuItem(
+                value: "units",
+                child: ListTile(
+                  leading: Icon(Icons.straighten),
+                  title: Text("Units"),
+                ),
+              ),
+              const PopupMenuItem(
                 value: "github",
                 child: ListTile(
                   leading: Icon(Icons.open_in_browser),
@@ -106,6 +114,11 @@ class _MappingAppBarState extends State<MappingAppBar> {
               switch (value) {
                 case "theme":
                   theme.toggleTheme();
+                  break;
+                case "units":
+                  showDialog(
+                      context: context,
+                      builder: (context) => const UnitsDialog());
                   break;
                 case "github":
                   launchUrl(Uri.https("github.com", "YLabs-FPV/YMapper"));
