@@ -11,6 +11,7 @@ class CustomTextField extends StatelessWidget {
       required this.defaultValue,
       required this.onChanged,
       this.enabled = true,
+      this.errorText,
       this.decimals});
 
   final String labelText;
@@ -19,6 +20,7 @@ class CustomTextField extends StatelessWidget {
   final num defaultValue;
   final int? decimals;
   final bool enabled;
+  final String? errorText;
   final void Function(double) onChanged;
 
   @override
@@ -36,6 +38,7 @@ class CustomTextField extends StatelessWidget {
           value: defaultValue.toDouble(),
           decoration: InputDecoration(
             labelText: labelText,
+            errorText: errorText,
             border: const OutlineInputBorder(),
           ),
         ));
