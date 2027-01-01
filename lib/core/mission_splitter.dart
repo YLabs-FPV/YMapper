@@ -1,9 +1,10 @@
 import 'package:latlong2/latlong.dart';
 import 'package:ymapper/core/drone_mapping_engine.dart';
+import 'package:ymapper/core/mission_waypoint.dart';
 
 /// A section of a mission which is flown as a separate flight
 class MissionPart {
-  final List<LatLng> waypoints;
+  final List<MissionWaypoint> waypoints;
 
   /// Estimated time, including the trips from and to the home point
   final Duration flightTime;
@@ -21,7 +22,7 @@ class MissionSplitter {
   /// Speed in m/s
   final double speed;
 
-  /// Delay at each waypoint in seconds
+  /// Delay at each waypoint in seconds, except for run-ins
   final int delayAtWaypoint;
 
   /// Start each part at the last waypoint of the previous one.
@@ -38,10 +39,11 @@ class MissionSplitter {
   });
 
   /// Fills each part up to the given limits, a `null` limit is ignored.
+  /// A run-in is kept in the same part as the line it leads to.
   ///
   /// [maxFlightTime] can be exceeded if even the shortest possible part takes
   /// longer, for example when the area is too far from the home point.
-  List<MissionPart> split(List<LatLng> waypoints,
+  List<MissionPart> split(List<MissionWaypoint> waypoints,
       {int? maxWaypoints, Duration? maxFlightTime}) {
     assert(maxWaypoints == null || maxWaypoints >= minWaypoints);
     if (waypoints.isEmpty) return [];
@@ -55,20 +57,32 @@ class MissionSplitter {
     var start = 0;
     while (true) {
       var end = start + 1;
-      var seconds = _tripSeconds(homePoint, waypoints[start]) + delayAtWaypoint;
+      var seconds = _tripSeconds(homePoint, waypoints[start].position) +
+          _delaySeconds(waypoints[start]);
 
       while (end < waypoints.length) {
         final count = end - start;
         if (maxWaypoints != null && count >= maxWaypoints) break;
 
         final next = seconds +
-            _tripSeconds(waypoints[end - 1], waypoints[end]) +
-            delayAtWaypoint;
-        final total = next + _tripSeconds(waypoints[end], homePoint);
-        if (count >= minWaypoints && total > maxSeconds) break;
+            _tripSeconds(
+                waypoints[end - 1].position, waypoints[end].position) +
+            _delaySeconds(waypoints[end]);
+        final total = next + _tripSeconds(waypoints[end].position, homePoint);
+        // The shortest part can't end with a run-in, as it's moved below
+        final canEnd = count > minWaypoints ||
+            (count == minWaypoints && !waypoints[end - 1].isRunIn);
+        if (canEnd && total > maxSeconds) break;
 
         seconds = next;
         end++;
+      }
+
+      // Move a run-in at the end to the next part, where its line is
+      if (end < waypoints.length &&
+          end - start > minWaypoints &&
+          waypoints[end - 1].isRunIn) {
+        end--;
       }
 
       ranges.add((start, end));
@@ -80,10 +94,13 @@ class MissionSplitter {
     if (ranges.length > 1) {
       final (lastStart, lastEnd) = ranges.last;
       final (previousStart, previousEnd) = ranges[ranges.length - 2];
+      // Together with its run-in, if the borrowed waypoint has one
+      final borrowed =
+          lastStart >= 2 && waypoints[lastStart - 2].isRunIn ? 2 : 1;
       if (lastEnd - lastStart < minWaypoints &&
-          previousEnd - previousStart > minWaypoints) {
-        ranges[ranges.length - 2] = (previousStart, previousEnd - 1);
-        ranges.last = (lastStart - 1, lastEnd);
+          previousEnd - previousStart - borrowed >= minWaypoints) {
+        ranges[ranges.length - 2] = (previousStart, previousEnd - borrowed);
+        ranges.last = (lastStart - borrowed, lastEnd);
       }
     }
 
@@ -92,15 +109,19 @@ class MissionSplitter {
     ];
   }
 
-  MissionPart _part(List<LatLng> waypoints) {
-    final seconds = _tripSeconds(homePoint, waypoints.first) +
-        DroneMappingEngine.calculateTotalDistance(waypoints) / speed +
-        waypoints.length * delayAtWaypoint +
-        _tripSeconds(waypoints.last, homePoint);
+  MissionPart _part(List<MissionWaypoint> waypoints) {
+    final positions = [for (final w in waypoints) w.position];
+    final seconds = _tripSeconds(homePoint, positions.first) +
+        DroneMappingEngine.calculateTotalDistance(positions) / speed +
+        waypoints.fold(0, (sum, w) => sum + _delaySeconds(w)) +
+        _tripSeconds(positions.last, homePoint);
     return MissionPart(
         waypoints: waypoints,
         flightTime: Duration(milliseconds: (seconds * 1000).round()));
   }
+
+  int _delaySeconds(MissionWaypoint waypoint) =>
+      waypoint.isRunIn ? 0 : delayAtWaypoint;
 
   double _tripSeconds(LatLng? from, LatLng? to) => from == null || to == null
       ? 0

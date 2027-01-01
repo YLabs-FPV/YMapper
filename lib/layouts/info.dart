@@ -21,6 +21,9 @@ class _InfoState extends State<Info> {
       var area = 0.0;
       var recommendedShutterSpeed = "0";
       var photoTimeInterval = 0.0;
+      // Run-ins have no photo and no delay
+      var runInCount = listenables.waypoints.where((w) => w.isRunIn).length;
+      var pointCount = listenables.waypoints.length - runInCount;
 
       if (listenables.polygon.length > 2) {
         var mainDistance = DroneMappingEngine.calculateTotalDistance(
@@ -79,11 +82,12 @@ class _InfoState extends State<Info> {
             padding: const EdgeInsets.all(8.0),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               if (listenables.createCameraPoints)
-                Text("Number of photos: ${listenables.photoLocations.length}",
+                Text(
+                    "Number of photos: $pointCount${runInCount > 0 ? " (+ $runInCount run-in waypoints)" : ""}",
                     style: const TextStyle(fontSize: 16))
               else
                 Text(
-                    "Number of waypoints: ${listenables.photoLocations.length}",
+                    "Number of waypoints: $pointCount",
                     style: const TextStyle(fontSize: 16)),
               const Divider(),
               Text(
@@ -94,7 +98,7 @@ class _InfoState extends State<Info> {
                   style: const TextStyle(fontSize: 16)),
               const Divider(),
               Text(
-                  "Estimated flight time: ${(((totalDistance / listenables.speed) + (listenables.photoLocations.length * listenables.delayAtWaypoint)) / 60).round()} minutes",
+                  "Estimated flight time: ${(((totalDistance / listenables.speed) + (pointCount * listenables.delayAtWaypoint)) / 60).round()} minutes",
                   style: const TextStyle(fontSize: 16)),
               const Divider(),
               Text(

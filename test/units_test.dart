@@ -120,6 +120,22 @@ void main() {
       expect(AircraftSettings.getAircraftSettings().altitude, 50.292);
     });
 
+    testWidgets("line run-in follows the selected units", (tester) async {
+      await pump(tester, {"unitSystem": "imperial"});
+      await tester.ensureVisible(field("Line run-in (ft)"));
+      await tester.enterText(field("Line run-in (ft)"), "50");
+      await tester.pump();
+      expect(listenables.lineRunIn, 15.24);
+      expect(listenables.mappingEngine.runInDistance, 15.24);
+      expect(AircraftSettings.getAircraftSettings().lineRunIn, 15.24);
+      expect(find.textContaining("up to 50 ft outside"), findsOneWidget);
+
+      units.system = metric;
+      await tester.pump();
+      expect(text(tester, "Line run-in (m)"), "15");
+      expect(listenables.lineRunIn, 15.24);
+    });
+
     testWidgets("can be stepped by one foot", (tester) async {
       await pump(tester, {"unitSystem": "imperial"});
       final increase = find

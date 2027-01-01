@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:universal_io/io.dart';
 import 'package:xml/xml.dart';
+import 'package:ymapper/core/mission_waypoint.dart';
 import 'package:ymapper/layouts/export.dart';
 import 'package:ymapper/main.dart';
 import 'package:ymapper/shared/value_listeneables.dart';
@@ -70,7 +71,7 @@ void main() {
 
   Future<ValueListenables> openDialog(
       WidgetTester tester, Map<String, Object> settings,
-      {int waypoints = 25}) async {
+      {int waypoints = 25, Set<int> runIns = const {}}) async {
     // Tall enough to show a few flights, since they are built lazily
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 1200);
@@ -82,8 +83,10 @@ void main() {
 
     final listenables = ValueListenables()
       ..createCameraPoints = true
-      ..photoLocations = [
-        for (var i = 0; i < waypoints; i++) LatLng(1 + i * 0.001, 2)
+      ..waypoints = [
+        for (var i = 0; i < waypoints; i++)
+          MissionWaypoint(LatLng(1 + i * 0.001, 2),
+              isRunIn: runIns.contains(i))
       ];
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: listenables,
@@ -138,9 +141,32 @@ void main() {
     ];
     expect(coordinates.map((part) => part.length), [20, 20, 10]);
     expect(coordinates.expand((part) => part), [
-      for (final point in listenables.photoLocations)
-        "${point.longitude},${point.latitude}"
+      for (final waypoint in listenables.waypoints)
+        "${waypoint.position.longitude},${waypoint.position.latitude}"
     ]);
+  });
+
+  testWidgets("takes no photos and does not wait at run-ins", (tester) async {
+    final listenables = await openDialog(tester, {}, runIns: {0, 10});
+    listenables.delayAtWaypoint = 2;
+    await tester.pumpAndSettle();
+    await tapSave(tester, find.text("Save"));
+
+    final file = File("${directory.path}/output.kmz");
+    expect(readCoordinates(file), hasLength(25));
+    final wpml = XmlDocument.parse(String.fromCharCodes(ZipDecoder()
+        .decodeBytes(file.readAsBytesSync())
+        .findFile("waylines.wpml")!
+        .content as List<int>));
+    final placemarks = wpml.findAllElements("Placemark").toList();
+    for (var i = 0; i < placemarks.length; i++) {
+      final actions = placemarks[i]
+          .findAllElements("wpml:actionActuatorFunc")
+          .map((e) => e.innerText);
+      final isRunIn = i == 0 || i == 10;
+      expect(actions.contains("takePhoto"), !isRunIn);
+      expect(actions.contains("hover"), !isRunIn);
+    }
   });
 
   testWidgets("splits when a limit is enabled and remembers it",
@@ -217,7 +243,10 @@ void main() {
     SharedPreferences.setMockInitialValues({"litchiWarningDoNotShow": true});
     prefs = await SharedPreferences.getInstance();
     final listenables = ValueListenables()
-      ..photoLocations = const [LatLng(1, 2), LatLng(1.001, 2)];
+      ..waypoints = const [
+        MissionWaypoint(LatLng(1, 2)),
+        MissionWaypoint(LatLng(1.001, 2))
+      ];
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: listenables,
         child: const MaterialApp(home: Scaffold(body: ExportBar()))));

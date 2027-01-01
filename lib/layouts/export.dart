@@ -1,5 +1,6 @@
 import 'package:ymapper/core/drone_mapper_format.dart';
 import 'package:ymapper/core/mission_splitter.dart';
+import 'package:ymapper/core/mission_waypoint.dart';
 import 'package:ymapper/shared/map_provider.dart';
 import 'package:flutter_map/flutter_map.dart' hide Polygon;
 import 'package:geoxml/geoxml.dart';
@@ -30,7 +31,7 @@ class ExportBar extends StatefulWidget {
 class ExportBarState extends State<ExportBar> {
   Future<void> _exportForDJIFly(ValueListenables listenables) async {
     // Copied because the list can be regenerated while the dialog is open
-    final waypoints = List.of(listenables.photoLocations);
+    final waypoints = List.of(listenables.waypoints);
 
     if (waypoints.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -61,7 +62,8 @@ class ExportBarState extends State<ExportBar> {
   }
 
   /// Creates a DJI Fly mission which flies through the [waypoints]
-  Uint8List _buildDjiKmz(ValueListenables listenables, List<LatLng> waypoints) {
+  Uint8List _buildDjiKmz(
+      ValueListenables listenables, List<MissionWaypoint> waypoints) {
     var missionConfig = MissionConfig(
 
         /// Always fly safely
@@ -223,7 +225,7 @@ class ExportBarState extends State<ExportBar> {
 
   List<litchi.Waypoint> _generateLitchiWaypoints(ValueListenables listenables) {
     var waypoints = <litchi.Waypoint>[];
-    var locations = listenables.photoLocations;
+    var locations = listenables.waypoints;
 
     // Litchi has no native "follow course" heading mode; each row takes a
     // literal compass value, so the bearing to the next waypoint is computed
@@ -232,14 +234,15 @@ class ExportBarState extends State<ExportBar> {
     double lastBearing = 0.0;
 
     for (var i = 0; i < locations.length; i++) {
-      var photoLocation = locations[i];
+      var isRunIn = locations[i].isRunIn;
+      var photoLocation = locations[i].position;
 
       double heading;
       if (listenables.yawMode == YawMode.customAngle) {
         heading = listenables.customYawAngle.toDouble();
       } else if (i < locations.length - 1) {
-        heading =
-            normalizeBearing(distanceCalc.bearing(photoLocation, locations[i + 1]));
+        heading = normalizeBearing(
+            distanceCalc.bearing(photoLocation, locations[i + 1].position));
         lastBearing = heading;
       } else {
         heading = lastBearing;
@@ -254,13 +257,13 @@ class ExportBarState extends State<ExportBar> {
           gimbalPitch: listenables.cameraAngle,
           gimbalMode: litchi.GimbalMode.interpolate,
           actions: [
-            if (listenables.delayAtWaypoint > 0)
+            if (!isRunIn && listenables.delayAtWaypoint > 0)
               litchi.Action(
                   actionType: litchi.ActionType.stayFor,
 
                   // Litchi uses milliseconds for delay time
                   actionParam: listenables.delayAtWaypoint.toDouble() * 1000),
-            if (listenables.createCameraPoints)
+            if (!isRunIn && listenables.createCameraPoints)
               litchi.Action(actionType: litchi.ActionType.takePhoto)
           ]));
     }
@@ -286,11 +289,12 @@ class ExportBarState extends State<ExportBar> {
   }
 
   List<Placemark> _generateDjiPlacemarks(
-      ValueListenables listenables, List<LatLng> waypoints) {
+      ValueListenables listenables, List<MissionWaypoint> waypoints) {
     var placemarks = <Placemark>[];
 
     for (var id = 0; id < waypoints.length; id++) {
-      var photoLocation = waypoints[id];
+      var isRunIn = waypoints[id].isRunIn;
+      var photoLocation = waypoints[id].position;
       placemarks.add(Placemark(
           point: WaypointPoint(
               longitude: photoLocation.longitude,
@@ -316,13 +320,13 @@ class ExportBarState extends State<ExportBar> {
                       actionParams: GimbalRotateParams(
                           pitch: listenables.cameraAngle.toDouble(),
                           payloadPosition: 0)),
-                if (listenables.delayAtWaypoint > 0)
+                if (!isRunIn && listenables.delayAtWaypoint > 0)
                   Action(
                       id: id,
                       actionFunction: ActionFunction.hover,
                       actionParams:
                           HoverParams(hoverTime: listenables.delayAtWaypoint)),
-                if (listenables.createCameraPoints)
+                if (!isRunIn && listenables.createCameraPoints)
                   Action(
                       id: id,
                       actionFunction: ActionFunction.takePhoto,

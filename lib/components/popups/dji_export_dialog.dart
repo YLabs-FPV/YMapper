@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:ymapper/components/text_field.dart';
 import 'package:ymapper/core/mission_splitter.dart';
+import 'package:ymapper/core/mission_waypoint.dart';
 import 'package:ymapper/main.dart';
 
 /// Lets the user split a DJI Fly mission and save each of its parts.
@@ -14,11 +14,12 @@ class DjiExportDialog extends StatefulWidget {
       required this.splitter,
       required this.onSave});
 
-  final List<LatLng> waypoints;
+  final List<MissionWaypoint> waypoints;
   final MissionSplitter splitter;
 
   /// Returns `false` if the user cancelled
-  final Future<bool> Function(List<LatLng> waypoints, String fileName) onSave;
+  final Future<bool> Function(List<MissionWaypoint> waypoints, String fileName)
+      onSave;
 
   @override
   State<DjiExportDialog> createState() => _DjiExportDialogState();

@@ -1,3 +1,4 @@
+import 'package:ymapper/core/mission_waypoint.dart';
 import 'package:ymapper/presets/camera_preset.dart';
 import 'package:ymapper/core/drone_mapping_engine.dart';
 import 'package:ymapper/shared/yaw_mode.dart';
@@ -101,6 +102,7 @@ class ValueListenables extends ChangeNotifier {
         imageHeight: imageHeight,
         angle: rotation.toDouble(),
         groundOffset: groundOffset.toDouble(),
+        runInDistance: lineRunIn,
         yaw: yawMode == YawMode.customAngle ? customYawAngle.toDouble() : null,
       );
 
@@ -149,6 +151,14 @@ class ValueListenables extends ChangeNotifier {
   int get delayAtWaypoint => _delayAtWaypoint.value;
   set delayAtWaypoint(int value) {
     _delayAtWaypoint.value = value;
+    notifyListeners();
+  }
+
+  /// Straight run-in before each flight line in meters
+  final _lineRunIn = ValueNotifier<double>(0);
+  double get lineRunIn => _lineRunIn.value;
+  set lineRunIn(double value) {
+    _lineRunIn.value = value;
     notifyListeners();
   }
 
@@ -208,11 +218,11 @@ class ValueListenables extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// List of photo markers
-  final _photoLocations = ValueNotifier<List<LatLng>>([]);
-  List<LatLng> get photoLocations => _photoLocations.value;
-  set photoLocations(List<LatLng> value) {
-    _photoLocations.value = value;
+  /// Mission waypoints in flight order, including run-ins
+  final _waypoints = ValueNotifier<List<MissionWaypoint>>([]);
+  List<MissionWaypoint> get waypoints => _waypoints.value;
+  set waypoints(List<MissionWaypoint> value) {
+    _waypoints.value = value;
     notifyListeners();
   }
 

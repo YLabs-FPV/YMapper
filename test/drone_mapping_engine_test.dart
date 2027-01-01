@@ -26,6 +26,14 @@ DroneMappingEngine engine(
       yaw: yaw,
     );
 
+extension on DroneMappingEngine {
+  List<LatLng> positions(List<LatLng> polygon, bool createCameraPoints,
+          [bool fillGrid = false, LatLng? homePoint]) =>
+      generateWaypoints(polygon, createCameraPoints, fillGrid, homePoint)
+          .map((w) => w.position)
+          .toList();
+}
+
 /// Rectangle on the equator with its south-west corner at (0, 0)
 List<LatLng> rectangle(double width, double height) => [
       const LatLng(0, 0),
@@ -108,7 +116,7 @@ void main() {
       final label = homePoint == null ? 'without home' : 'with home';
 
       test('match the spacing when following the flight direction, $label', () {
-        final points = engine().generateWaypoints(area, true, false, homePoint);
+        final points = engine().positions(area, true, false, homePoint);
         final lines =
             distinct(points.map((p) => p.latitude * metersPerDegree));
         expect(steps(points, eastWest: true), everyElement(closeTo(40, 0.01)));
@@ -120,7 +128,7 @@ void main() {
 
       test('match the spacing when flying sideways, $label', () {
         final points =
-            engine(yaw: 0).generateWaypoints(area, true, false, homePoint);
+            engine(yaw: 0).positions(area, true, false, homePoint);
         final lines =
             distinct(points.map((p) => p.latitude * metersPerDegree));
         // The last photo of a line may be squeezed in at the polygon edge
@@ -133,7 +141,7 @@ void main() {
 
     test('fly the main pass at the bearing yaw is compared against', () {
       for (final angle in [0.0, 30.0]) {
-        final points = engine(angle: angle).generateWaypoints(area, true);
+        final points = engine(angle: angle).positions(area, true);
         final d = offset(points[0], points[1]);
         // Lines alternate direction, which leaves the footprint unchanged
         final bearing = (atan2(d.x, d.y) * 180 / pi) % 180;
@@ -143,7 +151,7 @@ void main() {
 
     test('apply yaw to each fill grid pass', () {
       final points =
-          engine(yaw: 90).generateWaypoints(area, true, true, home);
+          engine(yaw: 90).positions(area, true, true, home);
       expect(steps(points, eastWest: true).where((d) => (d - 40).abs() < 0.01),
           isNotEmpty);
       expect(steps(points, eastWest: false).where((d) => (d - 60).abs() < 0.01),
@@ -155,7 +163,7 @@ void main() {
         for (final fillGrid in [false, true]) {
           for (final size in [5.0, 30.0, 60.0]) {
             expect(
-                () => engine().generateWaypoints(
+                () => engine().positions(
                     rectangle(size, size), true, fillGrid, homePoint),
                 returnsNormally);
           }

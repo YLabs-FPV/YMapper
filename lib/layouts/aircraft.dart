@@ -26,6 +26,7 @@ class _AircraftBarState extends State<AircraftBar> {
       sideOverlap: listenables.sideOverlap,
       rotation: listenables.rotation,
       delay: listenables.delayAtWaypoint,
+      lineRunIn: listenables.lineRunIn,
       cameraAngle: listenables.cameraAngle,
       yawMode: listenables.yawMode,
       customYawAngle: listenables.customYawAngle,
@@ -268,6 +269,23 @@ class _AircraftBarState extends State<AircraftBar> {
                 defaultValue: listenables.delayAtWaypoint,
                 onChanged: (delaySeconds) {
                   listenables.delayAtWaypoint = delaySeconds.round();
+                  _updateSettings(listenables);
+                },
+              ),
+            ),
+            Card(
+              child: CustomTextField(
+                key: ValueKey(("lineRunIn", system)),
+                labelText: "Line run-in (${system.symbol})",
+                helperText: listenables.lineRunIn > 0
+                    ? "The drone will fly up to ${system.formatDistance(listenables.lineRunIn)} outside the area. Check for obstacles and airspace limits"
+                    : "Fly straight before each line so the turn is finished before the first photo",
+                min: 0,
+                max: floorTo(system.fromMeters(100), 0),
+                defaultValue:
+                    roundTo(system.fromMeters(listenables.lineRunIn), 0),
+                onChanged: (value) {
+                  listenables.lineRunIn = system.toMeters(value);
                   _updateSettings(listenables);
                 },
               ),

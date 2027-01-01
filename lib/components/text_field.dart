@@ -12,13 +12,15 @@ class CustomTextField extends StatelessWidget {
       required this.onChanged,
       this.enabled = true,
       this.errorText,
-      this.decimals});
+      this.decimals,
+      this.helperText});
 
   final String labelText;
   final double min;
   final double max;
   final num defaultValue;
   final int? decimals;
+  final String? helperText;
   final bool enabled;
   final String? errorText;
   final void Function(double) onChanged;
@@ -38,6 +40,8 @@ class CustomTextField extends StatelessWidget {
           value: defaultValue.toDouble(),
           decoration: InputDecoration(
             labelText: labelText,
+            helperText: helperText,
+            helperMaxLines: 3,
             errorText: errorText,
             border: const OutlineInputBorder(),
           ),
