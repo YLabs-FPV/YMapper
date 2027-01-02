@@ -12,10 +12,14 @@ class DjiExportDialog extends StatefulWidget {
       {super.key,
       required this.waypoints,
       required this.splitter,
-      required this.onSave});
+      required this.onSave,
+      this.note});
 
   final List<MissionWaypoint> waypoints;
   final MissionSplitter splitter;
+
+  /// Shown above the options
+  final Widget? note;
 
   /// Returns `false` if the user cancelled
   final Future<bool> Function(List<MissionWaypoint> waypoints, String fileName)
@@ -167,6 +171,7 @@ class _DjiExportDialogState extends State<DjiExportDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (widget.note != null) ...[widget.note!, const Divider()],
                 const Text(
                     "Large missions can be split into several files, to fly them one by one."),
                 SwitchListTile(

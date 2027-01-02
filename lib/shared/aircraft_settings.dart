@@ -19,6 +19,8 @@ class AircraftSettings {
   int cameraAngle;
   YawMode yawMode;
   int customYawAngle;
+  bool litchiTerrainFollow;
+  bool djiTerrainFollow;
   FinishAction finishAction;
   RCLostAction rcLostAction;
 
@@ -34,6 +36,8 @@ class AircraftSettings {
     required this.cameraAngle,
     required this.yawMode,
     required this.customYawAngle,
+    required this.litchiTerrainFollow,
+    required this.djiTerrainFollow,
     required this.finishAction,
     required this.rcLostAction,
   });
@@ -54,6 +58,8 @@ class AircraftSettings {
       'cameraAngle': cameraAngle,
       'yawMode': yawMode.name,
       'customYawAngle': customYawAngle,
+      'litchiTerrainFollow': litchiTerrainFollow,
+      'djiTerrainFollow': djiTerrainFollow,
       'finishAction': finishAction.name,
       'rcLostAction': rcLostAction.name,
     };
@@ -75,6 +81,8 @@ class AircraftSettings {
           (e) => e.name == json['yawMode'],
           orElse: () => YawMode.followDroneDirection),
       customYawAngle: json['customYawAngle'] ?? 0,
+      litchiTerrainFollow: json['litchiTerrainFollow'] ?? false,
+      djiTerrainFollow: json['djiTerrainFollow'] ?? false,
       finishAction: FinishAction.values.firstWhere(
           (e) => e.name == json['finishAction'],
           orElse: () => FinishAction.noAction),
@@ -96,6 +104,8 @@ class AircraftSettings {
     cameraAngle: -90,
     yawMode: YawMode.followDroneDirection,
     customYawAngle: 0,
+    litchiTerrainFollow: false,
+    djiTerrainFollow: false,
     finishAction: FinishAction.noAction,
     rcLostAction: RCLostAction.hover,
   );

@@ -186,6 +186,23 @@ class ValueListenables extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether Litchi keeps the altitude above the ground instead of above the
+  /// takeoff point
+  final _litchiTerrainFollow = ValueNotifier<bool>(false);
+  bool get litchiTerrainFollow => _litchiTerrainFollow.value;
+  set litchiTerrainFollow(bool value) {
+    _litchiTerrainFollow.value = value;
+    notifyListeners();
+  }
+
+  /// Whether DJI Fly exports set waypoint heights from the ground elevation
+  final _djiTerrainFollow = ValueNotifier<bool>(false);
+  bool get djiTerrainFollow => _djiTerrainFollow.value;
+  set djiTerrainFollow(bool value) {
+    _djiTerrainFollow.value = value;
+    notifyListeners();
+  }
+
   /// What to do when the mission is finished
   final _onFinished = ValueNotifier<FinishAction>(FinishAction.noAction);
   FinishAction get onFinished => _onFinished.value;

@@ -17,7 +17,7 @@ void main() {
         rotationDirection: RotationDirection.counterClockwise,
         gimbalMode: GimbalMode.interpolate,
         gimbalPitch: -30,
-        altitudeMode: AltitudeMode.msl,
+        altitudeMode: AltitudeMode.aboveGround,
         poi: const Poi(latitude: 37.7749, longitude: -122.4194, altitude: 50),
         actions: [
           Action(actionType: ActionType.takePhoto),
@@ -36,7 +36,7 @@ void main() {
           equals(RotationDirection.counterClockwise));
       expect(waypoint.gimbalMode, equals(GimbalMode.interpolate));
       expect(waypoint.gimbalPitch, equals(-30));
-      expect(waypoint.altitudeMode, equals(AltitudeMode.msl));
+      expect(waypoint.altitudeMode, equals(AltitudeMode.aboveGround));
       expect(waypoint.photoTimeInterval, equals(5000.0));
     });
 

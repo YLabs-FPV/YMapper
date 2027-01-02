@@ -17,7 +17,7 @@ void main() {
               Action(actionType: ActionType.takePhoto, actionParam: 1),
               Action(actionType: ActionType.startRecording, actionParam: 0),
             ],
-            altitudeMode: AltitudeMode.agl,
+            altitudeMode: AltitudeMode.aboveTakeoff,
             speed: 5,
             poi: const Poi(
                 latitude: 37.7749, longitude: -122.4194, altitude: 50),
@@ -32,7 +32,7 @@ void main() {
           actions: [
             Action(actionType: ActionType.stopRecording, actionParam: 0),
           ],
-          altitudeMode: AltitudeMode.msl,
+          altitudeMode: AltitudeMode.aboveGround,
           speed: 10,
         ),
       ];

@@ -65,12 +65,12 @@ class LitchiCsv {
             return ["-1", "0"];
           }
         }).expand((x) => x),
-        waypoint.altitudeMode == AltitudeMode.agl ? "0" : "1",
+        waypoint.altitudeMode == AltitudeMode.aboveTakeoff ? "0" : "1",
         waypoint.speed.toString(),
         waypoint.poi?.latitude.toString() ?? "0",
         waypoint.poi?.longitude.toString() ?? "0",
         waypoint.poi?.altitude.toString() ?? "0",
-        waypoint.poi?.altitudeMode == AltitudeMode.agl ? "0" : "1",
+        waypoint.poi?.altitudeMode == AltitudeMode.aboveTakeoff ? "0" : "1",
         waypoint.photoTimeInterval?.toString() ?? "-1",
         waypoint.photoDistanceInterval?.toString() ?? "-1"
       ];

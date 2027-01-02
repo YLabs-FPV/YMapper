@@ -30,6 +30,8 @@ class _AircraftBarState extends State<AircraftBar> {
       cameraAngle: listenables.cameraAngle,
       yawMode: listenables.yawMode,
       customYawAngle: listenables.customYawAngle,
+      litchiTerrainFollow: listenables.litchiTerrainFollow,
+      djiTerrainFollow: listenables.djiTerrainFollow,
       finishAction: listenables.onFinished,
       rcLostAction: listenables.rcLostAction,
     ));
@@ -99,6 +101,28 @@ class _AircraftBarState extends State<AircraftBar> {
                           _updateSettings(listenables);
                         },
                         decimals: 1),
+                    SwitchListTile(
+                      title: const Text("Terrain follow for DJI Fly (experimental)"),
+                      subtitle: Text(listenables.djiTerrainFollow
+                          ? "Altitude is above the ground, using approximate elevation data. Put the home point exactly where you will take off. This is not obstacle avoidance"
+                          : "Keep the altitude above the ground instead of the takeoff point"),
+                      value: listenables.djiTerrainFollow,
+                      onChanged: (value) {
+                        listenables.djiTerrainFollow = value;
+                        _updateSettings(listenables);
+                      },
+                    ),
+                    SwitchListTile(
+                      title: const Text("Terrain follow (needs Litchi Fly)"),
+                      subtitle: Text(listenables.litchiTerrainFollow
+                          ? "Altitude is above the ground at each waypoint, not in between. Turn on photo points for more of them, and check the mission in Litchi before flying"
+                          : "Keep the altitude above the ground instead of the takeoff point"),
+                      value: listenables.litchiTerrainFollow,
+                      onChanged: (value) {
+                        listenables.litchiTerrainFollow = value;
+                        _updateSettings(listenables);
+                      },
+                    ),
                   ],
                 ),
               ),
