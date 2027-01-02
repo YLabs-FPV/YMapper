@@ -31,7 +31,7 @@ class Waypoint {
   /// Gimbal pitch in degrees
   final int gimbalPitch;
 
-  /// Either use AGL or MSL for altitude
+  /// Whether the altitude is above takeoff or above ground
   ///
   /// If not specified, the default is AGL
   final AltitudeMode altitudeMode;
@@ -62,7 +62,7 @@ class Waypoint {
       this.rotationDirection = RotationDirection.clockwise,
       this.gimbalMode = GimbalMode.interpolate,
       this.gimbalPitch = 0,
-      this.altitudeMode = AltitudeMode.agl,
+      this.altitudeMode = AltitudeMode.aboveTakeoff,
       this.poi,
       this.actions,
       this.photoTimeInterval,

@@ -74,6 +74,9 @@ class _HomeLayoutState extends State<HomeLayout> with TickerProviderStateMixin {
       listenables.cameraAngle = aircraftSettings.cameraAngle;
       listenables.yawMode = aircraftSettings.yawMode;
       listenables.customYawAngle = aircraftSettings.customYawAngle;
+      listenables.litchiTerrainFollow =
+          aircraftSettings.litchiTerrainFollow;
+      listenables.djiTerrainFollow = aircraftSettings.djiTerrainFollow;
       listenables.onFinished = aircraftSettings.finishAction;
       listenables.rcLostAction = aircraftSettings.rcLostAction;
       listenables.exactGroundOffset = aircraftSettings.groundOffset;

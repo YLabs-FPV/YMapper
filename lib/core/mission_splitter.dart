@@ -79,7 +79,7 @@ class MissionSplitter {
       }
 
       // Move a run-in at the end to the next part, where its line is
-      if (end < waypoints.length &&
+      while (end < waypoints.length &&
           end - start > minWaypoints &&
           waypoints[end - 1].isRunIn) {
         end--;
@@ -95,8 +95,11 @@ class MissionSplitter {
       final (lastStart, lastEnd) = ranges.last;
       final (previousStart, previousEnd) = ranges[ranges.length - 2];
       // Together with its run-in, if the borrowed waypoint has one
-      final borrowed =
-          lastStart >= 2 && waypoints[lastStart - 2].isRunIn ? 2 : 1;
+      var borrowed = 1;
+      while (lastStart > borrowed &&
+          waypoints[lastStart - borrowed - 1].isRunIn) {
+        borrowed++;
+      }
       if (lastEnd - lastStart < minWaypoints &&
           previousEnd - previousStart - borrowed >= minWaypoints) {
         ranges[ranges.length - 2] = (previousStart, previousEnd - borrowed);
@@ -121,7 +124,7 @@ class MissionSplitter {
   }
 
   int _delaySeconds(MissionWaypoint waypoint) =>
-      waypoint.isRunIn ? 0 : delayAtWaypoint;
+      waypoint.isStop ? delayAtWaypoint : 0;
 
   double _tripSeconds(LatLng? from, LatLng? to) => from == null || to == null
       ? 0

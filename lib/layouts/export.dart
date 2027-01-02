@@ -1,6 +1,9 @@
 import 'package:ymapper/core/drone_mapper_format.dart';
 import 'package:ymapper/core/mission_splitter.dart';
 import 'package:ymapper/core/mission_waypoint.dart';
+import 'package:ymapper/core/terrain/elevation_source.dart';
+import 'package:ymapper/core/terrain/terrain_follow.dart';
+import 'package:ymapper/components/popups/terrain_note.dart';
 import 'package:ymapper/shared/map_provider.dart';
 import 'package:flutter_map/flutter_map.dart' hide Polygon;
 import 'package:geoxml/geoxml.dart';
@@ -22,16 +25,23 @@ import 'package:flutter/material.dart' hide Action;
 import 'package:provider/provider.dart';
 
 class ExportBar extends StatefulWidget {
-  const ExportBar({super.key});
+  const ExportBar({super.key, this.elevationSource});
+
+  /// Where terrain follow gets the ground elevation from, if not the default
+  final ElevationSource? elevationSource;
 
   @override
   State<ExportBar> createState() => ExportBarState();
 }
 
 class ExportBarState extends State<ExportBar> {
+  late final ElevationSource _elevationSource =
+      widget.elevationSource ?? TerrainTiles();
+  bool _loadingTerrain = false;
+
   Future<void> _exportForDJIFly(ValueListenables listenables) async {
     // Copied because the list can be regenerated while the dialog is open
-    final waypoints = List.of(listenables.waypoints);
+    var waypoints = List.of(listenables.waypoints);
 
     if (waypoints.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -39,10 +49,18 @@ class ExportBarState extends State<ExportBar> {
       return;
     }
 
+    TerrainMission? terrain;
+    if (listenables.djiTerrainFollow) {
+      terrain = await _followTerrain(listenables, waypoints);
+      if (terrain == null || !mounted) return;
+      waypoints = terrain.waypoints;
+    }
+
     final savedCount = await showDialog<int>(
         context: context,
         builder: (context) => DjiExportDialog(
             waypoints: waypoints,
+            note: terrain == null ? null : TerrainNote(terrain),
             splitter: MissionSplitter(
                 homePoint: listenables.homePoint,
                 speed: listenables.speed,
@@ -58,6 +76,44 @@ class ExportBarState extends State<ExportBar> {
 
     if (!(prefs.getBool("djiWarningDoNotShow") ?? false)) {
       showDialog(context: context, builder: (context) => const DjiLoadAlert());
+    }
+  }
+
+  /// Returns null, after telling the user why, if it isn't possible. A mission
+  /// is never exported without the terrain follow that was asked for.
+  Future<TerrainMission?> _followTerrain(
+      ValueListenables listenables, List<MissionWaypoint> waypoints) async {
+    final takeoff = listenables.homePoint;
+    final messenger = ScaffoldMessenger.of(context);
+    void fail(String message) =>
+        messenger.showSnackBar(SnackBar(content: Text(message)));
+
+    if (takeoff == null) {
+      fail("Terrain follow needs a home point where you will take off");
+      return null;
+    }
+
+    setState(() => _loadingTerrain = true);
+    try {
+      final mission = await followTerrain(
+          waypoints: waypoints,
+          takeoff: takeoff,
+          altitude: listenables.altitude,
+          source: _elevationSource);
+      // The range of heights DJI accepts
+      if (mission.minHeight < -200 || mission.maxHeight > 500) {
+        fail(
+            "The terrain is too steep: heights must stay between -200 and 500 m from takeoff");
+        return null;
+      }
+      return mission;
+    } catch (e) {
+      debugPrint("Could not load the terrain elevation: $e");
+      fail(
+          "Could not load the terrain elevation, nothing was exported. Check your connection");
+      return null;
+    } finally {
+      if (mounted) setState(() => _loadingTerrain = false);
     }
   }
 
@@ -252,6 +308,9 @@ class ExportBarState extends State<ExportBar> {
           latitude: photoLocation.latitude,
           longitude: photoLocation.longitude,
           altitude: listenables.altitude,
+          altitudeMode: listenables.litchiTerrainFollow
+              ? litchi.AltitudeMode.aboveGround
+              : litchi.AltitudeMode.aboveTakeoff,
           speed: listenables.speed.round(),
           heading: heading,
           gimbalPitch: listenables.cameraAngle,
@@ -293,47 +352,51 @@ class ExportBarState extends State<ExportBar> {
     var placemarks = <Placemark>[];
 
     for (var id = 0; id < waypoints.length; id++) {
-      var isRunIn = waypoints[id].isRunIn;
-      var photoLocation = waypoints[id].position;
+      var waypoint = waypoints[id];
+      var photoLocation = waypoint.position;
+      var actions = [
+        if (id == 0)
+          Action(
+              id: id,
+              actionFunction: ActionFunction.gimbalEvenlyRotate,
+              actionParams: GimbalRotateParams(
+                  pitch: listenables.cameraAngle.toDouble(),
+                  payloadPosition: 0)),
+        if (waypoint.isStop && listenables.delayAtWaypoint > 0)
+          Action(
+              id: id,
+              actionFunction: ActionFunction.hover,
+              actionParams:
+                  HoverParams(hoverTime: listenables.delayAtWaypoint)),
+        if (waypoint.isStop && listenables.createCameraPoints)
+          Action(
+              id: id,
+              actionFunction: ActionFunction.takePhoto,
+              actionParams: CameraControlParams(payloadPosition: 0)),
+      ];
       placemarks.add(Placemark(
           point: WaypointPoint(
               longitude: photoLocation.longitude,
               latitude: photoLocation.latitude),
           index: id,
-          height: listenables.altitude,
+          height: waypoint.height ?? listenables.altitude,
           speed: listenables.speed,
           headingParam: _buildHeadingParam(listenables),
           turnParam: TurnParam(
-              waypointTurnMode:
-                  WaypointTurnMode.toPointAndStopWithDiscontinuityCurvature,
+              waypointTurnMode: waypoint.isTerrainPoint
+                  ? WaypointTurnMode.toPointAndPassWithContinuityCurvature
+                  : WaypointTurnMode.toPointAndStopWithDiscontinuityCurvature,
               turnDampingDistance: 0),
           useStraightLine: true,
-          actionGroup: ActionGroup(
-              id: 0,
-              startIndex: id,
-              endIndex: id,
-              actions: [
-                if (id == 0)
-                  Action(
-                      id: id,
-                      actionFunction: ActionFunction.gimbalEvenlyRotate,
-                      actionParams: GimbalRotateParams(
-                          pitch: listenables.cameraAngle.toDouble(),
-                          payloadPosition: 0)),
-                if (!isRunIn && listenables.delayAtWaypoint > 0)
-                  Action(
-                      id: id,
-                      actionFunction: ActionFunction.hover,
-                      actionParams:
-                          HoverParams(hoverTime: listenables.delayAtWaypoint)),
-                if (!isRunIn && listenables.createCameraPoints)
-                  Action(
-                      id: id,
-                      actionFunction: ActionFunction.takePhoto,
-                      actionParams: CameraControlParams(payloadPosition: 0)),
-              ],
-              mode: ActionMode.sequence,
-              trigger: ActionTriggerType.reachPoint)));
+          actionGroup: waypoint.isTerrainPoint && actions.isEmpty
+              ? null
+              : ActionGroup(
+                  id: 0,
+                  startIndex: id,
+                  endIndex: id,
+                  actions: actions,
+                  mode: ActionMode.sequence,
+                  trigger: ActionTriggerType.reachPoint)));
     }
 
     return placemarks;
@@ -543,8 +606,12 @@ class ExportBarState extends State<ExportBar> {
             Padding(
               padding: const EdgeInsets.all(8.0),
               child: ElevatedButton(
-                  onPressed: () => _exportForDJIFly(listenables),
-                  child: const Text("Save as DJI Fly Waypoint Mission")),
+                  onPressed: _loadingTerrain
+                      ? null
+                      : () => _exportForDJIFly(listenables),
+                  child: Text(_loadingTerrain
+                      ? "Loading terrain..."
+                      : "Save as DJI Fly Waypoint Mission")),
             ),
             Padding(
               padding: const EdgeInsets.all(8.0),

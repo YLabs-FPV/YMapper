@@ -10,13 +10,13 @@ class Poi {
   /// Altitude for the POI in meters
   final int altitude;
 
-  /// Either use AGL or MSL for altitude
+  /// Whether the altitude is above takeoff or above ground
   final AltitudeMode altitudeMode;
 
   const Poi({
     required this.latitude,
     required this.longitude,
     required this.altitude,
-    this.altitudeMode = AltitudeMode.agl,
+    this.altitudeMode = AltitudeMode.aboveTakeoff,
   });
 }

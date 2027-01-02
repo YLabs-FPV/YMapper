@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:universal_io/io.dart';
 import 'package:xml/xml.dart';
 import 'package:ymapper/core/mission_waypoint.dart';
+import 'package:ymapper/core/terrain/elevation_source.dart';
 import 'package:ymapper/layouts/export.dart';
 import 'package:ymapper/main.dart';
 import 'package:ymapper/shared/value_listeneables.dart';
@@ -266,4 +267,92 @@ void main() {
       expect(rows.skip(1).map((row) => row[column]), [exported, exported]);
     }
   });
+
+  testWidgets("sets the Litchi altitude mode for terrain follow",
+      (tester) async {
+    SharedPreferences.setMockInitialValues({"litchiWarningDoNotShow": true});
+    prefs = await SharedPreferences.getInstance();
+    final listenables = ValueListenables()
+      ..waypoints = const [
+        MissionWaypoint(LatLng(1, 2)),
+        MissionWaypoint(LatLng(1.001, 2))
+      ];
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: listenables,
+        child: const MaterialApp(home: Scaffold(body: ExportBar()))));
+
+    for (final (terrainFollow, mode) in [(false, "0"), (true, "1")]) {
+      listenables.litchiTerrainFollow = terrainFollow;
+      await tester.pump();
+      await tapSave(tester, find.textContaining("Litchi"));
+
+      final rows = File("${directory.path}/litchi_mission.csv")
+          .readAsStringSync()
+          .split("\r\n")
+          .map((row) => row.split(","))
+          .toList();
+      final column = rows.first.indexOf("altitudemode");
+      expect(rows.skip(1).map((row) => row[column]), [mode, mode]);
+    }
+  });
+
+  testWidgets("follows the terrain in DJI Fly missions", (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1200);
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({"djiWarningDoNotShow": true});
+    prefs = await SharedPreferences.getInstance();
+    final listenables = ValueListenables()
+      ..createCameraPoints = true
+      ..djiTerrainFollow = true
+      ..waypoints = const [
+        MissionWaypoint(LatLng(1, 2)),
+        MissionWaypoint(LatLng(1.004, 2))
+      ];
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: listenables,
+        child: MaterialApp(
+            home: Scaffold(body: ExportBar(elevationSource: Ridge())))));
+    final export = find.text("Save as DJI Fly Waypoint Mission");
+
+    // Heights are relative to the takeoff point, so it has to be known
+    await tester.tap(export);
+    await tester.pumpAndSettle();
+    expect(find.textContaining("needs a home point"), findsOneWidget);
+    expect(find.text("Export for DJI Fly"), findsNothing);
+
+    listenables.homePoint = const LatLng(1, 2);
+    await tester.pump();
+    await tester.tap(export);
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Terrain follow:"), findsOneWidget);
+    await tapSave(tester, find.text("Save"));
+
+    final wpml = XmlDocument.parse(String.fromCharCodes(ZipDecoder()
+        .decodeBytes(File("${directory.path}/output.kmz").readAsBytesSync())
+        .findFile("waylines.wpml")!
+        .content as List<int>));
+    final placemarks = wpml.findAllElements("Placemark").toList();
+    String text(XmlElement e, String tag) =>
+        e.findAllElements(tag).single.innerText;
+
+    expect(placemarks.length, greaterThan(2));
+    expect(text(placemarks.first, "wpml:executeHeight"), "50");
+    expect(text(placemarks.last, "wpml:executeHeight"), "50");
+    for (final added in placemarks.sublist(1, placemarks.length - 1)) {
+      expect(added.findAllElements("wpml:actionGroup"), isEmpty);
+      expect(text(added, "wpml:waypointTurnMode"),
+          "toPointAndPassWithContinuityCurvature");
+    }
+  });
+}
+
+/// A hill between the two waypoints
+class Ridge implements ElevationSource {
+  @override
+  Future<List<double>> elevations(List<LatLng> positions) async => [
+        for (final p in positions)
+          p.latitude > 1.001 && p.latitude < 1.003 ? 140 : 100
+      ];
 }
